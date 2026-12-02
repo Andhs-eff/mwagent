@@ -15,10 +15,12 @@ import com.mwagent.tools.skills.SkillRunTool
 import com.mwagent.tools.skills.SkillSaveTool
 import com.mwagent.tools.system.RunCommandTool
 import com.mwagent.tools.system.RunPythonTool
+import com.mwagent.tools.system.StopCommandTool
 
 private val PHONE_CONTROL_TOOLS = setOf(PhoneScreenTool.NAME, PhoneScreenshotTool.NAME, PhoneActionTool.NAME, PhoneHandoffTool.NAME)
 private val SHELL_AND_FILES_TOOLS = setOf(
     RunCommandTool.NAME,
+    StopCommandTool.NAME,
     RunPythonTool.NAME,
     SkillSaveTool.NAME,
     SkillRunTool.NAME,

@@ -35,3 +35,7 @@ Vendor glyphs in `app/src/main/res/drawable/ic_vendor_*.xml` are monochrome trac
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) 2026.08.19 (Unlicense): video downloads for download_media, `app/src/main/python/yt_dlp/`
 - [certifi](https://github.com/certifi/python-certifi) 2026.07.22 (MPL-2.0): root certificates for HTTPS in Python, `app/src/main/python/certifi/`
 - [pyasn1](https://github.com/pyasn1/pyasn1) 0.6.1 (BSD-2-Clause): ASN.1 for rsa, `app/src/main/python/pyasn1/`
+
+# Agent design
+
+- [opencode](https://github.com/anomalyco/opencode) (MIT, Copyright (c) 2025 opencode): ideas behind the hidden working-style prompt layer chosen by model family, the `todo_write` and `edit_file` tools, cutting long tool output into a saved file, and the answer to unknown tool names; the texts are written anew, license text in `licenses/opencode-MIT.txt`

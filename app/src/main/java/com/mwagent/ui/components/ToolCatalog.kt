@@ -71,6 +71,9 @@ import com.composables.icons.materialsymbols.rounded.Article
 import com.composables.icons.materialsymbols.rounded.File_save
 import com.composables.icons.materialsymbols.rounded.Phone_android
 import com.composables.icons.materialsymbols.rounded.Front_hand
+import com.composables.icons.materialsymbols.rounded.Checklist
+import com.composables.icons.materialsymbols.rounded.Menu_book
+import com.composables.icons.materialsymbols.rounded.Stop_circle
 import com.composables.icons.materialsymbols.rounded.Touch_app
 import com.mwagent.R
 import com.mwagent.mcp.McpTool
@@ -79,7 +82,11 @@ import com.mwagent.tools.ReadScreenTool
 import com.mwagent.tools.ShowChartTool
 import com.mwagent.tools.ShowDiagramTool
 import com.mwagent.tools.ShowUiTool
+import com.mwagent.tools.TodoWriteTool
 import com.mwagent.tools.Tool
+import com.mwagent.tools.UseSkillTool
+import com.mwagent.tools.files.EditFileTool
+import com.mwagent.tools.system.StopCommandTool
 import com.mwagent.tools.chats.ExportChatTool
 import com.mwagent.tools.chats.ListChatsTool
 import com.mwagent.tools.chats.ReadChatTool
@@ -180,6 +187,8 @@ data class ToolInfo(val icon: ImageVector, val title: UiText, val summary: UiTex
 
 object ToolCatalog {
     private val known = mapOf(
+        UseSkillTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Menu_book, R.string.tools_use_skill_title, R.string.tools_use_skill_summary),
+        TodoWriteTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Checklist, R.string.tools_todo_title, R.string.tools_todo_summary),
         AskUserTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Quiz, R.string.tools_ask_user_title, R.string.tools_ask_user_summary),
         MemorySaveTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Bookmark_add, R.string.tools_memory_save_title, R.string.tools_memory_save_summary),
         MemoryUpdateTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Edit_note, R.string.tools_memory_update_title, R.string.tools_memory_update_summary),
@@ -213,6 +222,7 @@ object ToolCatalog {
         PhoneActionTool.NAME to known(ToolCategory.PHONE, MaterialSymbols.Rounded.Touch_app, R.string.tools_phone_action_title, R.string.tools_phone_action_summary),
         PhoneHandoffTool.NAME to known(ToolCategory.PHONE, MaterialSymbols.Rounded.Front_hand, R.string.tools_phone_handoff_title, R.string.tools_phone_handoff_summary),
         RunCommandTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Terminal, R.string.tools_run_command_title, R.string.tools_run_command_summary),
+        StopCommandTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Stop_circle, R.string.tools_stop_command_title, R.string.tools_stop_command_summary),
         RunPythonTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Code, R.string.tools_run_python_title, R.string.tools_run_python_summary),
         DeviceStatusTool.NAME to known(ToolCategory.DEVICE, MaterialSymbols.Rounded.Battery_android_full, R.string.tools_device_status_title, R.string.tools_device_status_summary),
         FlashlightTool.NAME to known(ToolCategory.DEVICE, MaterialSymbols.Rounded.Flashlight_on, R.string.tools_flashlight_title, R.string.tools_flashlight_summary),
@@ -230,6 +240,7 @@ object ToolCatalog {
         ListFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Folder_open, R.string.tools_list_files_title, R.string.tools_list_files_summary),
         ReadFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Description, R.string.tools_read_file_title, R.string.tools_read_file_summary),
         WriteFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_document, R.string.tools_write_file_title, R.string.tools_write_file_summary),
+        EditFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_note, R.string.tools_edit_file_title, R.string.tools_edit_file_summary),
         SendFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Perm_media, R.string.tools_send_files_title, R.string.tools_send_files_summary),
         SetReminderTool.NAME to known(ToolCategory.TIME, MaterialSymbols.Rounded.Notification_add, R.string.tools_set_reminder_title, R.string.tools_set_reminder_summary),
         ListRemindersTool.NAME to known(ToolCategory.TIME, MaterialSymbols.Rounded.Event_upcoming, R.string.tools_list_reminders_title, R.string.tools_list_reminders_summary),

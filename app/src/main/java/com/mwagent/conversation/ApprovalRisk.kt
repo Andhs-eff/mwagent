@@ -19,6 +19,7 @@ import com.mwagent.tools.chats.ReadChatTool
 import com.mwagent.tools.chats.SearchMessagesTool
 import com.mwagent.tools.contacts.CallLogTool
 import com.mwagent.tools.contacts.FindContactsTool
+import com.mwagent.tools.files.EditFileTool
 import com.mwagent.tools.files.ListFilesTool
 import com.mwagent.tools.files.ReadFileTool
 import com.mwagent.tools.files.SearchLocalTool
@@ -57,6 +58,7 @@ object ApprovalRisk {
         RunCommandTool.NAME,
         RunPythonTool.NAME,
         WriteFileTool.NAME,
+        EditFileTool.NAME,
         PhoneScreenTool.NAME,
         PhoneScreenshotTool.NAME,
         PhoneActionTool.NAME,

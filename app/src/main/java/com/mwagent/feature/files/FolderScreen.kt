@@ -74,6 +74,7 @@ import com.mwagent.ui.files.openFile
 import com.mwagent.ui.files.shareFiles
 import com.mwagent.ui.haptics.clickHaptics
 import com.mwagent.ui.text.resolve
+import com.mwagent.feature.chat.lightbox.rememberFileOpener
 import java.util.Locale
 
 private sealed interface FolderDialog {
@@ -149,6 +150,7 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
                 }
             },
         ) { padding ->
+            val openInApp = rememberFileOpener()
             EntryList(
                 entries = state.entries,
                 selection = state.selection,
@@ -160,7 +162,7 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
                         state.isSelecting -> viewModel.toggle(entry)
                         entry.kind == EntryKind.CHAT_FILES -> onOpen(location.copy(fromChats = true))
                         entry.kind == EntryKind.FOLDER -> onOpen(location.child(entry.name))
-                        else -> entry.file?.let(context::openFile)
+                        else -> entry.file?.let(openInApp)
                     }
                 },
                 onLongClick = viewModel::toggle,

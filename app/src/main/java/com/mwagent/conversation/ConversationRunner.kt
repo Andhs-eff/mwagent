@@ -1,5 +1,6 @@
 package com.mwagent.conversation
 
+import com.mwagent.ui.text.QuoteMarks
 import android.util.Log
 import com.mwagent.data.attachments.Attachment
 import com.mwagent.data.attachments.AttachmentContent
@@ -41,6 +42,10 @@ import com.mwagent.prompt.SystemPromptRenderer
 import com.mwagent.tools.ToolContext
 import com.mwagent.tools.ToolOutcome
 import com.mwagent.tools.ToolRegistry
+import com.mwagent.prompt.PromptLayer
+import com.mwagent.llm.isOfficialOpenAi
+import com.mwagent.data.settings.ApiFormat
+import com.mwagent.tools.system.BackgroundCommands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -48,6 +53,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -61,8 +67,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import com.mwagent.data.memory.MemoryStore
+import com.mwagent.skills.Skill
+import com.mwagent.skills.SkillStore
+import com.mwagent.tools.UseSkillTool
 
 class ConversationRunner(
     private val chats: ChatRepository,
@@ -76,24 +86,36 @@ class ConversationRunner(
     private val catalog: ModelCatalog,
     private val generatedImages: GeneratedImages,
     private val memories: MemoryStore,
+    private val skills: SkillStore,
     private val scope: CoroutineScope,
     private val gate: ToolGate = ToolGate.Open,
+    private val incognito: Boolean = false,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val jobs = ConcurrentHashMap<String, Job>()
     private val titler = ChatTitler(chats, completions, catalog)
     private val _drafts = MutableStateFlow<Map<String, StreamingDraft>>(emptyMap())
+    private val queueLock = Any()
+    private val _queues = MutableStateFlow<Map<String, List<QueuedMessage>>>(emptyMap())
+    private val background = BackgroundCommands(scope)
 
     val drafts: StateFlow<Map<String, StreamingDraft>> = _drafts.asStateFlow()
 
-    val activity: Flow<Map<String, ChatActivity>> = combine(_drafts, prompts.pending) { drafts, asked ->
-        drafts.mapValues { (chatId, draft) ->
-            if (draft.awaitingCallId != null || chatId in asked) ChatActivity.NEEDS_INPUT else ChatActivity.WORKING
+    val queues: StateFlow<Map<String, List<QueuedMessage>>> = _queues.asStateFlow()
+
+    val activity: Flow<Map<String, ChatActivity>> = combine(_drafts, prompts.pending, background.running) { drafts, asked, backgrounded ->
+        (drafts.keys + backgrounded).associateWith { chatId ->
+            if (drafts[chatId]?.awaitingCallId != null || chatId in asked) ChatActivity.NEEDS_INPUT else ChatActivity.WORKING
         }
     }.distinctUntilChanged()
 
     init {
         scope.launch { chats.recoverInterruptedStreams() }
+        scope.launch { background.finished.collect(::receiveBackgroundReport) }
+    }
+
+    private suspend fun receiveBackgroundReport(report: BackgroundCommands.Report) {
+        if (chats.chat(report.chatId) != null) send(report.chatId, report.text, emptyList(), unattended = true)
     }
 
     suspend fun startChat(
@@ -117,8 +139,48 @@ class ConversationRunner(
         screenNote: String? = null,
         unattended: Boolean = false,
     ) {
-        chats.appendUserMessage(chatId, text.trim(), attached, systemPrompt.contextNote(screenNote?.takeIf { it.isNotBlank() }))
+        if (enqueueIfBusy(chatId, QueuedMessage(UUID.randomUUID().toString(), text.trim(), attached))) return
+        chats.appendUserMessage(chatId, text.trim(), attached, systemPrompt.contextNote(withSkillNote(text, screenNote?.takeIf { it.isNotBlank() })))
         launchReply(chatId, unattended = unattended)
+    }
+
+    fun withdraw(chatId: String, messageId: String): QueuedMessage? = synchronized(queueLock) {
+        val queued = _queues.value[chatId].orEmpty()
+        val message = queued.firstOrNull { it.id == messageId } ?: return null
+        setQueue(chatId, queued - message)
+        message
+    }
+
+    private fun enqueueIfBusy(chatId: String, message: QueuedMessage): Boolean = synchronized(queueLock) {
+        if (!jobs.containsKey(chatId)) return false
+        setQueue(chatId, _queues.value[chatId].orEmpty() + message)
+        true
+    }
+
+    private fun takeQueue(chatId: String, release: Job? = null): List<QueuedMessage> = synchronized(queueLock) {
+        val queued = _queues.value[chatId].orEmpty()
+        if (queued.isNotEmpty()) setQueue(chatId, emptyList()) else if (release != null) jobs.remove(chatId, release)
+        queued
+    }
+
+    private fun setQueue(chatId: String, messages: List<QueuedMessage>) =
+        _queues.update { if (messages.isEmpty()) it - chatId else it + (chatId to messages) }
+
+    private suspend fun appendQueued(chatId: String, queued: List<QueuedMessage>) =
+        queued.forEach { chats.appendUserMessage(chatId, it.text, it.attachments, systemPrompt.contextNote(withSkillNote(it.text, null))) }
+
+    private fun deliverQueuedLater(chatId: String, queued: List<QueuedMessage>) {
+        if (queued.isEmpty()) return
+        scope.launch {
+            appendQueued(chatId, queued)
+            launchReply(chatId)
+        }
+    }
+
+    private suspend fun withSkillNote(text: String, screenNote: String?): String? {
+        val invoked = skills.invoked(text)?.takeIf { tools.permission(UseSkillTool.NAME, settings.current().tools) != ToolPermission.OFF }
+        val note = invoked?.let { "The user invoked the skill \"${it.name}\" with a slash command. Call use_skill with this name first and follow its instructions." }
+        return listOfNotNull(screenNote, note).joinToString("\n").ifEmpty { null }
     }
 
     suspend fun edit(chatId: String, messageId: String, text: String, added: List<Attachment>) {
@@ -143,7 +205,19 @@ class ConversationRunner(
     fun continueReply(chatId: String) = launchReply(chatId, resuming = true)
 
     fun cancel(chatId: String) {
+        takeQueue(chatId)
         jobs.remove(chatId)?.cancel()
+    }
+
+    fun interrupt(chatId: String) {
+        val queued = takeQueue(chatId)
+        jobs.remove(chatId)?.cancel()
+        deliverQueuedLater(chatId, queued)
+    }
+
+    suspend fun cancelAndWait(chatId: String) {
+        takeQueue(chatId)
+        jobs.remove(chatId)?.cancelAndJoin()
     }
 
     fun cancelAll() {
@@ -164,7 +238,8 @@ class ConversationRunner(
         val model = resolveModel(chatId, current) ?: return chats.save(errorMessage(chatId, NO_MODEL_SELECTED))
         val agent = current.agents.forChat(chats.chat(chatId)?.agentId)
         val toolSettings = agent.tools(current.tools)
-        val turn = currentCoroutineContext()[Job] ?: Any()
+        val self = currentCoroutineContext()[Job]
+        val turn = self ?: Any()
         var unconfirmedToggle = false
         approvals.beginTurn(chatId, turn)
         try {
@@ -180,23 +255,34 @@ class ConversationRunner(
                     is RoundOutcome.Finished -> {
                         failures = 0
                         failedRound = null
-                        if (outcome.draft.toolCalls.isEmpty()) return labelLater(chatId, model, current)
-                        val info = catalog.infoLoaded(model.provider.id, model.modelId)
-                        val endsTurn = runTools(chatId, outcome.draft, toolSettings, activeGate, info, turn) { unconfirmedToggle = true }
+                        val answered = outcome.draft.toolCalls.isEmpty()
+                        val endsTurn = if (answered) {
+                            false
+                        } else {
+                            val info = catalog.infoLoaded(model.provider.id, model.modelId)
+                            runTools(chatId, outcome.draft, toolSettings, activeGate, info, turn) { unconfirmedToggle = true }
+                        }
                         if (unconfirmedToggle) {
                             chats.startAssistantMessage(chatId, model.modelId).let { message ->
                                 chats.save(message.copy(content = UNCONFIRMED_TOGGLE_REPLY, status = MessageStatus.COMPLETE, finishedAt = clock()))
                             }
                             return
                         }
-                        if (endsTurn) return
+                        val finishing = answered || endsTurn
+                        val queued = takeQueue(chatId, release = self.takeIf { finishing })
+                        if (queued.isNotEmpty()) {
+                            appendQueued(chatId, queued)
+                        } else if (finishing) {
+                            if (answered) labelLater(chatId, model, current)
+                            return
+                        }
                     }
                 }
             }
         } finally {
             approvals.clearTurn(chatId, turn)
-            val self = currentCoroutineContext()[Job]
             _drafts.update { drafts -> if (jobs[chatId].let { it == null || it === self }) drafts - chatId else drafts }
+            deliverQueuedLater(chatId, takeQueue(chatId))
         }
     }
 
@@ -211,7 +297,7 @@ class ConversationRunner(
     }
 
     private fun labelLater(chatId: String, model: ResolvedModel, current: AppSettings) {
-        if (current.chat.autoTitle) scope.launch { titler.labelIfNeeded(chatId, model) }
+        if (!incognito && current.chat.autoTitle) scope.launch { titler.labelIfNeeded(chatId, model) }
     }
 
     private suspend fun streamRound(
@@ -230,13 +316,14 @@ class ConversationRunner(
             reasoningControl = traits.reasoningControl,
             output = traits.output,
             explicitCaching = info.family == ModelFamily.CLAUDE,
+            nativeImageTool = model.provider.format == ApiFormat.OPENAI_RESPONSES && model.provider.isOfficialOpenAi,
         )
         val allowVisionTools = traits.vision
         val toolSpecs = toolSpecsFor(info, toolSettings)
         val message = resumed?.let { chats.reopen(it, model.modelId) } ?: chats.startAssistantMessage(chatId, model.modelId)
         val written = resumed?.content.orEmpty()
         val history = TurnAssembler.recent(chats.history(chatId).filterNot { it.id == message.id }, chats.chat(chatId)?.contextTurns)
-        val turns = buildTurns(agent, toolSettings, history, continuing = written, activeGate = activeGate, allowVisionTools = allowVisionTools)
+        val turns = buildTurns(agent, toolSettings, history, continuing = written, activeGate = activeGate, allowVisionTools = allowVisionTools, family = info.family)
         val prompt = promptFingerprint(turns, toolSpecs)
         val accumulator = ToolCallAccumulator()
         var draft = StreamingDraft(message.id, content = written, reasoning = "", toolCalls = emptyList(), runningCallIds = emptySet(), awaitingCallId = null, usage = null)
@@ -250,7 +337,7 @@ class ConversationRunner(
                     is CompletionEvent.ImageOutput -> draft.copy(images = draft.images + event.url)
                     is CompletionEvent.ToolCallDelta -> draft.copy(toolCalls = accumulator.apply { add(event) }.calls())
                     is CompletionEvent.Finished -> draft
-                    is CompletionEvent.Usage -> draft.copy(usage = event.usage)
+                    is CompletionEvent.Usage -> draft.copy(usage = event.usage.pricedWith(info.pricing))
                 }
                 publish(chatId, draft)
             }
@@ -273,7 +360,7 @@ class ConversationRunner(
         tools.awaitReady()
         val info = catalog.infoLoaded(model.provider.id, model.modelId)
         val history = TurnAssembler.recent(chats.history(chatId), chats.chat(chatId)?.contextTurns)
-        return PromptPreview(buildTurns(agent, toolSettings, history, continuing = "", activeGate = gate, allowVisionTools = info.traits.vision), toolSpecsFor(info, toolSettings))
+        return PromptPreview(buildTurns(agent, toolSettings, history, continuing = "", activeGate = gate, allowVisionTools = info.traits.vision, family = info.family), toolSpecsFor(info, toolSettings))
     }
 
     private fun toolSpecsFor(info: ModelInfo, toolSettings: ToolSettings): List<ToolSpec> =
@@ -291,10 +378,15 @@ class ConversationRunner(
     ): Boolean {
         val allowVisionInput = info.traits.vision
         var unsafeToggle = false
-        val context = ToolContext(chatId, supportsVision = allowVisionInput, onUnconfirmedToggle = {
-            unsafeToggle = true
-            onUnconfirmedToggle()
-        })
+        val context = ToolContext(
+            chatId = chatId,
+            supportsVision = allowVisionInput,
+            onUnconfirmedToggle = {
+                unsafeToggle = true
+                onUnconfirmedToggle()
+            },
+            commands = background,
+        )
         dispatchToolCalls(
             calls = round.toolCalls,
             isParallelSafe = tools::isParallelSafe,
@@ -330,14 +422,30 @@ class ConversationRunner(
         continuing: String,
         activeGate: ToolGate,
         allowVisionTools: Boolean = true,
+        family: ModelFamily? = null,
     ): List<ChatTurn> {
         val contents = mutableMapOf<String, AttachmentContent>()
         history.flatMap { Attachment.decode(it.attachmentsJson) }.forEach { attachment ->
             if (!allowVisionTools && attachment.isImage) return@forEach
             attachments.contentFor(attachment)?.let { contents[attachment.id] = it }
         }
-        return TurnAssembler.assemble(systemPrompt.render(agent, tools.promptNotes(toolSettings, allowVisionTools), if (activeGate.privateContextAllowed()) memories.instant() else emptyList()), history, contents, continuing, allowVisionInput = allowVisionTools)
+        return TurnAssembler.assemble(
+            systemPrompt.render(
+                agent,
+                tools.promptNotes(toolSettings, allowVisionTools),
+                if (activeGate.privateContextAllowed()) memories.instant() else emptyList(),
+                activeSkills(toolSettings),
+                layer = PromptLayer.text(family),
+            ),
+            history,
+            contents,
+            continuing,
+            allowVisionInput = allowVisionTools,
+        )
     }
+
+    private fun activeSkills(toolSettings: ToolSettings): List<Skill> =
+        if (tools.permission(UseSkillTool.NAME, toolSettings) == ToolPermission.OFF) emptyList() else skills.enabled()
 
     private suspend fun resolveModel(chatId: String, current: AppSettings): ResolvedModel? {
         val chat = chats.chat(chatId)
@@ -380,6 +488,7 @@ class ConversationRunner(
             promptTokens = draft.usage?.promptTokens,
             completionTokens = draft.usage?.completionTokens,
             cachedTokens = draft.usage?.cachedTokens?.takeIf { it > 0 },
+            costUsd = draft.usage?.costUsd,
         )
         chats.save(saved)
         return saved
@@ -391,7 +500,7 @@ class ConversationRunner(
     private fun publish(chatId: String, draft: StreamingDraft) = _drafts.update { it + (chatId to draft) }
 
     private fun titleFrom(text: String, attached: List<Attachment>): String {
-        val singleLine = text.trim().replace(WHITESPACE, " ").ifEmpty { attached.firstOrNull()?.name.orEmpty() }
+        val singleLine = QuoteMarks.plain(text).trim().replace(WHITESPACE, " ").ifEmpty { attached.firstOrNull()?.name.orEmpty() }
         return if (singleLine.length <= TITLE_MAX_CHARS) singleLine else singleLine.take(TITLE_MAX_CHARS).trimEnd() + "…"
     }
 
@@ -470,6 +579,8 @@ private val ToolOutcome.messageStatus: MessageStatus
     }
 
 enum class ChatActivity { WORKING, NEEDS_INPUT }
+
+data class QueuedMessage(val id: String, val text: String, val attachments: List<Attachment>)
 
 data class StreamingDraft(
     val messageId: String,

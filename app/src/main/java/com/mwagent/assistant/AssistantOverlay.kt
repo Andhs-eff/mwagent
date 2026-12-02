@@ -74,6 +74,8 @@ import com.mwagent.ui.components.appViewModel
 import com.mwagent.ui.text.UiText
 import com.mwagent.ui.text.resolve
 import com.mwagent.voice.DictationViewModel
+import com.mwagent.feature.chat.QueueControls
+import com.mwagent.feature.chat.rememberSlashSkills
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -228,16 +230,23 @@ fun AssistantOverlay(
                 } else {
                     ChatInput(
                         text = input,
+                        skills = rememberSlashSkills(),
                         onTextChange = { input = it },
                         isStreaming = state.isStreaming,
                         canSend = state.canSend(input),
                         onSend = {
-                            sendEntrance.arm()
+                            if (!state.isStreaming) sendEntrance.arm()
                             viewModel.send(input)
                             input = ""
                             expandFromCompact()
                         },
                         onStop = viewModel::stop,
+                        steerable = true,
+                        queue = QueueControls(
+                            items = state.queued,
+                            onEdit = { message -> viewModel.recallQueued(message.id)?.let { input = if (input.isBlank()) it else "$input\n$it" } },
+                            onCancel = { message -> viewModel.discardQueued(message.id) },
+                        ),
                         attachments = state.pendingAttachments,
                         isImporting = state.isImporting,
                         onAttach = openMenu,

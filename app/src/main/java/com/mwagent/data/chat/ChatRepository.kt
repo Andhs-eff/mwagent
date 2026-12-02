@@ -14,6 +14,7 @@ import com.mwagent.data.db.MessageRole
 import com.mwagent.data.db.MessageStatus
 import com.mwagent.data.db.TitleSource
 import com.mwagent.data.settings.ModelSelection
+import com.mwagent.data.db.UsageRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,6 +33,8 @@ class ChatRepository(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     fun observeSummaries(): Flow<List<ChatSummary>> = chatDao.observeSummaries()
+
+    fun observeUsage(): Flow<List<UsageRow>> = messageDao.observeUsage(since = 0L)
 
     fun observeFolders(): Flow<List<FolderEntity>> = folderDao.observeAll()
 

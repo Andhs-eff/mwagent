@@ -36,11 +36,23 @@ import com.mwagent.tools.automation.RemoveWatchTool
 import com.mwagent.tools.automation.ScheduleTaskTool
 import com.mwagent.tools.notifications.ReadNotificationsTool
 import com.mwagent.conversation.BackgroundWorkService
+import com.mwagent.conversation.ChatSpace
 import com.mwagent.conversation.ConversationRunner
 import com.mwagent.system.lifecycle.AppVisibility
 import com.mwagent.conversation.GeneratedImages
 import com.mwagent.conversation.UserPrompts
+import com.mwagent.data.media.InlineMedia
+import com.mwagent.llm.auth.ChatGptAuthClient
+import com.mwagent.llm.auth.ChatGptTokenAuthorizer
+import com.mwagent.skills.SkillInstaller
+import com.mwagent.skills.SkillSearchClient
+import com.mwagent.skills.SkillStore
 import com.mwagent.tools.AskUserTool
+import com.mwagent.tools.TodoWriteTool
+import com.mwagent.tools.ToolOutputOverflow
+import com.mwagent.tools.UseSkillTool
+import com.mwagent.tools.files.EditFileTool
+import com.mwagent.tools.system.StopCommandTool
 import com.mwagent.data.models.ModelCatalog
 import com.mwagent.conversation.ToolApprovals
 import com.mwagent.data.attachments.AttachmentStore
@@ -186,6 +198,12 @@ class AppContainer(context: Context) {
     private val database = AppDatabase.build(context)
     val attachments = AttachmentStore(context)
     val chats = ChatRepository(database.chatDao(), database.messageDao(), database.folderDao(), attachments, ChatDrafts(appContext))
+    private val incognitoDirectory = File(appContext.cacheDir, INCOGNITO_DIR)
+    private val incognitoDatabase = AppDatabase.buildInMemory(context)
+    private val incognitoAttachments = AttachmentStore(appContext, incognitoDirectory)
+    private val incognitoChats = ChatRepository(
+        incognitoDatabase.chatDao(), incognitoDatabase.messageDao(), incognitoDatabase.folderDao(), incognitoAttachments, ChatDrafts(appContext, persisted = false),
+    )
     val searchHistory = SearchHistory(appContext)
     val reminders = ReminderRepository(database.reminderDao(), ReminderAlarms(appContext))
     val tasks = TaskRepository(database.taskDao(), TaskAlarms(appContext))
@@ -198,12 +216,18 @@ class AppContainer(context: Context) {
     val health = DeviceHealth(appContext, networkWatch, { visibility.isVisible.value }, { BackgroundWorkService.running })
     val keepAlive = WorkKeepAlive(appContext, networkWatch, health)
 
-    val completions = ChatCompletionClient(httpClients, health.streamDiagnostics())
-    val modelCatalogClient = ModelCatalogClient(httpClients)
+    val chatGptAuth = ChatGptAuthClient(httpClients)
+    private val chatGptAuthorizer = ChatGptTokenAuthorizer(settings, chatGptAuth)
+    val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR))
+    val skillInstaller = SkillInstaller(httpClients, skills)
+    val skillSearch = SkillSearchClient(httpClients)
+    val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
+    val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
     val voiceList = VoiceListClient(httpClients)
     val modelCatalog = ModelCatalog(modelCatalogClient, File(appContext.filesDir, MODEL_CATALOG_DIR))
     val transcriptions = TranscriptionClient(httpClients)
     val voicePreviews = VoicePreviewPlayer(httpClients, appContext.cacheDir, applicationScope)
+    val inlineMedia = InlineMedia(appContext, visibility, applicationScope)
     val systemPrompt = SystemPromptRenderer(DeviceInfoProvider(context))
 
     val screenContext = ScreenContextStore()
@@ -243,7 +267,7 @@ class AppContainer(context: Context) {
     val mcpSignIn = McpSignIn(mcpOAuth, settings)
     val mcp = McpToolbox(httpClients, attachments, prompts, mcpOAuth, ::saveMcpSession, applicationScope)
 
-    val skills = SkillLibrary(File(shellAccess.workspace, SKILLS_DIR))
+    val pythonSkills = SkillLibrary(File(shellAccess.workspace, SKILLS_DIR))
     private val runPython = RunPythonTool(python, shellAccess.workspace, phoneControl, telegram)
     private val contacts = PhoneContacts(appContext)
     private val photos = PhotoLibrary(appContext)
@@ -274,18 +298,21 @@ class AppContainer(context: Context) {
             ShowChartTool(),
             ShowDiagramTool(),
             AskUserTool(prompts),
+            UseSkillTool(skills),
+            TodoWriteTool(),
             MemorySaveTool(memories),
             MemoryUpdateTool(memories),
             MemoryDeleteTool(memories),
             MemorySearchTool(memories),
             RunCommandTool(shellAccess),
+            StopCommandTool(),
             runPython,
-            SkillSaveTool(skills),
-            SkillRunTool(skills, runPython),
-            SkillListTool(skills),
-            SkillDeleteTool(skills),
-            SkillExportTool(skills, attachments),
-            SkillImportTool(skills, deviceFiles),
+            SkillSaveTool(pythonSkills),
+            SkillRunTool(pythonSkills, runPython),
+            SkillListTool(pythonSkills),
+            SkillDeleteTool(pythonSkills),
+            SkillExportTool(pythonSkills, attachments),
+            SkillImportTool(pythonSkills, deviceFiles),
             SearchLocalTool(localSearch),
             FindContactsTool(contacts),
             CallLogTool(contacts),
@@ -296,6 +323,7 @@ class AppContainer(context: Context) {
             ListFilesTool(deviceFiles),
             ReadFileTool(deviceFiles, attachments),
             WriteFileTool(deviceFiles),
+            EditFileTool(deviceFiles),
             SendFilesTool(deviceFiles, attachments),
             SaveToDownloadsTool(deviceFiles, attachments),
             CopyToClipboardTool(clipboard),
@@ -328,6 +356,7 @@ class AppContainer(context: Context) {
             ExportChatTool(chats, deviceFiles),
         ),
         sources = listOf(mcp),
+        overflow = ToolOutputOverflow(File(shellAccess.workspace, ToolOutputOverflow.DIRECTORY)),
     )
 
     private suspend fun saveMcpSession(serverId: String, session: McpOAuthSession) = settings.updateTools { tools ->
@@ -353,8 +382,16 @@ class AppContainer(context: Context) {
 
     val conversations = ConversationRunner(
         chats, settings, completions, systemPrompt, tools, attachments, approvals, prompts,
-        modelCatalog, GeneratedImages(attachments, httpClients), memories, applicationScope, deviceLock,
+        modelCatalog, GeneratedImages(attachments, httpClients), memories, skills, applicationScope, deviceLock,
     )
+
+    private val incognitoConversations = ConversationRunner(
+        incognitoChats, settings, completions, systemPrompt, tools, incognitoAttachments, approvals, prompts,
+        modelCatalog, GeneratedImages(incognitoAttachments, httpClients), memories, skills, applicationScope, deviceLock, incognito = true,
+    )
+
+    fun chatSpace(incognito: Boolean): ChatSpace =
+        if (incognito) ChatSpace(incognitoChats, incognitoConversations, incognitoAttachments) else ChatSpace(chats, conversations, attachments)
 
     private val runs: AutoRuns by lazy { AutoRuns(appContext, chats, conversations, settings) }
 
@@ -363,7 +400,7 @@ class AppContainer(context: Context) {
     val automations = Automations(appContext, tasks, watches, notificationLog, runs, TelegramWatcher(python), telegramAccounts, applicationScope)
 
     init {
-        applicationScope.launch(Dispatchers.IO) { skills.install(bundledSkills()) }
+        applicationScope.launch(Dispatchers.IO) { pythonSkills.install(bundledSkills()) }
         applicationScope.launch {
             settings.settings.map { it.tools.mcpServers }.distinctUntilChanged().collect(mcp::sync)
         }
@@ -380,11 +417,14 @@ class AppContainer(context: Context) {
                 if (active != null && active !in drafts) phoneControl.session.end()
             }
         }
-        applicationScope.launch {
-            conversations.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
-                if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
+        listOf(conversations, incognitoConversations).forEach { runner ->
+            applicationScope.launch {
+                runner.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
+                    if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
+                }
             }
         }
+        applicationScope.launch(Dispatchers.IO) { incognitoDirectory.deleteRecursively() }
     }
 
     private fun bundledSkills(): Map<String, String> = appContext.assets.list(SKILLS_DIR).orEmpty()
@@ -399,6 +439,7 @@ class AppContainer(context: Context) {
         const val UPLOADS_DIR = "uploads"
         const val MODEL_CATALOG_DIR = "model-catalog"
         const val SKILLS_DIR = "skills"
+        const val INCOGNITO_DIR = "incognito"
         const val DOWNLOADS_DIR = "downloads"
         const val SEARCH_VECTORS_FILE = "search-vectors.json"
     }

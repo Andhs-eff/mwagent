@@ -9,6 +9,7 @@ import com.mwagent.data.db.MessageStatus
 import com.mwagent.llm.ChatTurn
 import com.mwagent.llm.ReasoningTrace
 import com.mwagent.llm.ToolCall
+import com.mwagent.ui.text.QuoteMarks
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -87,7 +88,7 @@ object TurnAssembler {
 
     private fun userTurn(message: MessageEntity, contents: List<AttachmentContent>, allowVisionInput: Boolean): ChatTurn {
         val text = buildString {
-            append(message.content)
+            append(QuoteMarks.expand(message.content))
             if (!allowVisionInput) {
                 Attachment.decode(message.attachmentsJson).filter { it.isImage }.forEach { image ->
                     if (isNotEmpty()) append("\n\n")

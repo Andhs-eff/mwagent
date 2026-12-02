@@ -4,6 +4,7 @@ import com.mwagent.data.attachments.Attachment
 import com.mwagent.data.settings.ToolPermission
 import com.mwagent.data.settings.ToolSettings
 import com.mwagent.llm.ToolSpec
+import com.mwagent.tools.system.BackgroundCommands
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -36,7 +37,12 @@ interface Tool {
     suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome = execute(arguments, settings)
 }
 
-data class ToolContext(val chatId: String, val supportsVision: Boolean = true, val onUnconfirmedToggle: (() -> Unit)? = null)
+data class ToolContext(
+    val chatId: String,
+    val supportsVision: Boolean = true,
+    val onUnconfirmedToggle: (() -> Unit)? = null,
+    val commands: BackgroundCommands? = null,
+)
 
 interface ContextualTool : Tool {
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =

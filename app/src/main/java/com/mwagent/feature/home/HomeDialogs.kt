@@ -1,6 +1,7 @@
 package com.mwagent.feature.home
 
 import com.mwagent.ui.components.AppBottomSheet
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -99,7 +100,7 @@ private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit, t
         onClick = onClick,
         leadingContent = { Icon(icon, contentDescription = null, tint = tint.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant }) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = Modifier.padding(horizontal = 8.dp).clip(MaterialTheme.shapes.large),
     ) { Text(label, color = tint.takeOrElse { MaterialTheme.colorScheme.onSurface }) }
 }
 

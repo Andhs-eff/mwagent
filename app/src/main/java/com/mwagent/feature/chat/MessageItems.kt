@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Format_quote
 import com.composables.icons.materialsymbols.rounded.Call_split
 import com.composables.icons.materialsymbols.rounded.Content_copy
 import com.composables.icons.materialsymbols.rounded.Edit
@@ -58,6 +59,7 @@ import com.mwagent.ui.components.ShimmerText
 import com.mwagent.ui.components.copyText
 import com.mwagent.ui.text.asString
 import com.mwagent.ui.theme.LayoutMotion
+import com.mwagent.ui.text.QuoteMarks
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -113,7 +115,7 @@ fun UserMessage(
                         ) {
                             Row {
                                 ActionIcon(MaterialSymbols.Rounded.Content_copy, stringResource(R.string.chat_copy)) {
-                                    scope.launch { clipboard.copyText(message.content) }
+                                    scope.launch { clipboard.copyText(QuoteMarks.plain(message.content)) }
                                     actionsShown = false
                                 }
                                 onEdit?.let { edit ->
@@ -156,7 +158,7 @@ fun AssistantReply(
         reply.parts.forEachIndexed { index, part ->
             key(index) {
                 when (part) {
-                    is ReplyPart.Text -> SelectionContainer { ReplyText(part.content, part.isStreaming, typing, isStopped = part.isStopped) }
+                    is ReplyPart.Text -> QuotableSelection { ReplyText(part.content, part.isStreaming, typing, isStopped = part.isStopped) }
                     is ReplyPart.Work -> {
                         WorkBlock(part)
                         part.calls.firstOrNull { it.status == ToolStatus.AWAITING_APPROVAL }?.let { call ->
@@ -194,11 +196,13 @@ private fun ReplyFooter(
     onFork: (() -> Unit)?,
 ) {
     val clipboard = LocalClipboard.current
+    val quoteSink = LocalQuoteSink.current
     val scope = rememberCoroutineScope()
     val end = reply.end
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (end != null && end.fullText.isNotEmpty()) {
             ActionIcon(MaterialSymbols.Rounded.Content_copy, stringResource(R.string.chat_copy)) { scope.launch { clipboard.copyText(end.fullText) } }
+            quoteSink?.let { quote -> ActionIcon(MaterialSymbols.Rounded.Format_quote, stringResource(R.string.chat_quote)) { quote(end.fullText) } }
         }
         if (isSpeaking) {
             ActionIcon(MaterialSymbols.Rounded.Stop_circle, stringResource(R.string.chat_stop_speaking), onClick = onToggleSpeech)

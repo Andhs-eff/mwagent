@@ -55,6 +55,8 @@ import com.mwagent.feature.settings.McpServersScreen
 import com.mwagent.feature.settings.VoiceProviderEditorScreen
 import com.mwagent.feature.settings.VoiceSettingsScreen
 import com.mwagent.ui.haptics.clickHaptics
+import com.mwagent.feature.settings.SkillsScreen
+import com.mwagent.feature.settings.UsageScreen
 import androidx.compose.ui.Modifier
 import com.mwagent.feature.home.ChatFilter
 import com.mwagent.feature.home.HomeScreen
@@ -146,6 +148,8 @@ private fun AppNavGraph(
                     assistantInvoke = { navController.navigate(AssistantInvokeRoute) },
                     phoneUse = { navController.navigate(PhoneUseRoute) },
                     mcp = { navController.navigate(McpServersRoute) },
+                    skills = { navController.navigate(SkillsRoute) },
+                    usage = { navController.navigate(UsageRoute) },
                     mode = { navController.navigate(ModeRoute) },
                     editAgent = { navController.navigate(AgentEditorRoute(it)) },
                 ),
@@ -173,6 +177,7 @@ private fun AppNavGraph(
                 listen = route.listen,
                 onBack = navController::popBackStack,
                 onOpenChat = { navController.navigate(ChatRoute(it)) },
+                onOpenFolder = { navController.navigate(it.toRoute()) },
             )
         }
         screen<ProviderEditorRoute>(backMotion) { entry ->
@@ -211,6 +216,8 @@ private fun AppNavGraph(
         screen<MemorySettingsRoute>(backMotion) { MemorySettingsScreen(onBack = navController::popBackStack) }
         screen<NetworkSettingsRoute>(backMotion) { NetworkSettingsScreen(onBack = navController::popBackStack) }
         screen<ToolSettingsRoute>(backMotion) { ToolSettingsScreen(onBack = navController::popBackStack) }
+        screen<SkillsRoute>(backMotion) { SkillsScreen(onBack = navController::popBackStack) }
+        screen<UsageRoute>(backMotion) { UsageScreen(onBack = navController::popBackStack) }
         screen<RemindersRoute>(backMotion) { RemindersScreen(onBack = navController::popBackStack) }
         screen<DeviceAccessRoute>(backMotion) { DeviceAccessScreen(onBack = navController::popBackStack) }
         screen<NotificationSettingsRoute>(backMotion) { NotificationSettingsScreen(onBack = navController::popBackStack) }

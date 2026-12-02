@@ -5,22 +5,28 @@ import com.mwagent.data.settings.ProviderProfile
 import com.mwagent.llm.models.ModelInfo
 import com.mwagent.llm.models.ModelInfoParser
 import com.mwagent.net.HttpClientProvider
+import com.mwagent.llm.auth.ProviderAuthorizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
-class ModelCatalogClient(private val httpClients: HttpClientProvider) {
+class ModelCatalogClient(
+    private val httpClients: HttpClientProvider,
+    private val authorizer: ProviderAuthorizer = ProviderAuthorizer.None,
+) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun listModels(provider: ProviderProfile): List<String> = listModelInfo(provider).map { it.id }
 
     suspend fun listModelInfo(provider: ProviderProfile, withDetails: Boolean = false): List<ModelInfo> = withContext(Dispatchers.IO) {
-        val endpoint = ProviderEndpoint(provider)
+        val authorized = authorizer.authorize(provider)
+        val endpoint = ProviderEndpoint(authorized)
         val url = endpoint.url(MODELS_PATH).newBuilder().apply {
             when (provider.format) {
                 ApiFormat.OPENAI, ApiFormat.ELEVENLABS -> Unit
+                ApiFormat.OPENAI_RESPONSES -> if (authorized.chatGptAuth != null) addQueryParameter("client_version", CODEX_CLIENT_VERSION)
                 ApiFormat.ANTHROPIC -> addQueryParameter("limit", PAGE_SIZE)
                 ApiFormat.GEMINI -> addQueryParameter("pageSize", PAGE_SIZE)
             }
@@ -45,6 +51,7 @@ class ModelCatalogClient(private val httpClients: HttpClientProvider) {
 
     private companion object {
         const val MODELS_PATH = "models"
+        const val CODEX_CLIENT_VERSION = "0.171.0"
         const val PAGE_SIZE = "1000"
         const val ERROR_PREVIEW_CHARS = 300
         const val UNKNOWN_FORMAT = "Server returned the model list in an unknown format"

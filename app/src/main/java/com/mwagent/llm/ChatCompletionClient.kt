@@ -7,6 +7,8 @@ import com.mwagent.llm.wire.ChatWire
 import com.mwagent.llm.wire.wireJson
 import com.mwagent.net.HttpClientProvider
 import com.mwagent.net.executeCancellable
+import com.mwagent.llm.auth.ProviderAuthorizer
+import com.mwagent.llm.wire.OpenAiImagesWire
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,7 @@ import java.io.IOException
 class ChatCompletionClient(
     private val httpClients: HttpClientProvider,
     private val diagnostics: StreamDiagnostics = NoStreamDiagnostics,
+    private val authorizer: ProviderAuthorizer = ProviderAuthorizer.None,
 ) {
     fun stream(
         provider: ProviderProfile,
@@ -34,14 +37,18 @@ class ChatCompletionClient(
         options: CompletionOptions = CompletionOptions(),
     ): Flow<CompletionEvent> = flow {
         val wire = ChatWire.of(provider.format)
-        val request = wire.request(ProviderEndpoint(provider), ChatRequest(model, turns, tools, options))
+        val endpoint = ProviderEndpoint(authorizer.authorize(provider))
+        val chat = ChatRequest(model, turns, tools, options)
+        val imagesApi = OpenAiImagesWire.handles(provider, model)
+        val request = if (imagesApi) OpenAiImagesWire.request(endpoint, chat) else wire.request(endpoint, chat)
         val call = httpClients.current().newCall(request)
         val trace = StreamTrace()
         try {
             call.executeCancellable { response ->
                 if (!response.isSuccessful) throw httpError(response)
                 trace.onResponse()
-                emitServerSentEvents(response, wire.newStream(), trace)
+                if (imagesApi) OpenAiImagesWire.events(response.body.string()).forEach { emit(it) }
+                else emitServerSentEvents(response, wire.newStream(), trace)
             }
         } catch (e: IOException) {
             if (call.isCanceled()) throw CancellationException("Stream cancelled", e)

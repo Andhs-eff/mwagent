@@ -3,6 +3,8 @@ package com.mwagent.ui.markdown
 import com.mwagent.ui.pictures.Picture
 import com.mwagent.ui.pictures.PictureOptions
 import com.mwagent.ui.pictures.PictureSyntax
+import com.mwagent.ui.media.MediaItem
+import com.mwagent.ui.media.MediaSyntax
 
 sealed interface MarkdownBlock {
     val start: Int
@@ -16,6 +18,8 @@ sealed interface MarkdownBlock {
             grouping = pictures.firstNotNullOfOrNull { it.options.grouping },
         )
     }
+
+    data class Media(val item: MediaItem, override val start: Int) : MarkdownBlock
 
     data class Callout(
         val type: String,
@@ -74,8 +78,19 @@ object MarkdownBlocks {
             val lineEnd = if (newline < 0) text.length else newline
             val line = text.substring(lineStart, lineEnd).trimEnd('\r')
             fence = MarkdownFences.next(fence, line)
-            val pictures = if (fence == null && !MarkdownFences.isFenceLine(line)) PictureSyntax.line(line) else null
-            if (pictures != null) {
+            val plainLine = fence == null && !MarkdownFences.isFenceLine(line)
+            val media = if (plainLine) MediaSyntax.line(line) else null
+            val pictures = if (plainLine && media == null) PictureSyntax.line(line) else null
+            if (media != null) {
+                if (group.isNotEmpty()) {
+                    blocks += MarkdownBlock.Pictures(group.toList(), base + groupStart)
+                    group.clear()
+                } else {
+                    addText(blocks, text, textStart, lineStart, base)
+                }
+                blocks += MarkdownBlock.Media(media, base + lineStart)
+                textStart = lineEnd + 1
+            } else if (pictures != null) {
                 if (group.isEmpty()) {
                     addText(blocks, text, textStart, lineStart, base)
                     groupStart = lineStart

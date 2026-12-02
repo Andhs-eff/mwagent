@@ -48,6 +48,7 @@ import com.mwagent.ui.components.ExpandableBlock
 import com.mwagent.ui.components.ToolCatalog
 import com.mwagent.ui.text.UiText
 import com.mwagent.ui.text.asString
+import com.mwagent.tools.files.EditFileTool
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -219,6 +220,10 @@ private data class ToolLook(val icon: ImageVector, val title: UiText) {
                 )
                 WriteFileTool.NAME -> UiText.Resource(
                     if (running) R.string.chat_tool_writing_file else R.string.chat_tool_wrote_file,
+                    listOf(fileName(args.optionalString("path"))),
+                )
+                EditFileTool.NAME -> UiText.Resource(
+                    if (running) R.string.chat_tool_editing_file else R.string.chat_tool_edited_file,
                     listOf(fileName(args.optionalString("path"))),
                 )
                 SendFilesTool.NAME -> UiText.Plural(R.plurals.chat_tool_sent_files, args.optionalArray("paths").size, listOf(args.optionalArray("paths").size))
