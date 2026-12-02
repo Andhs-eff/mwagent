@@ -127,12 +127,12 @@ The app is only a client. It sends your message to the model you chose, the mode
 <summary><b>🧠 Models and providers</b></summary>
 <br>
 
-- Three native formats: OpenAI-compatible (anything with `/chat/completions`), Anthropic Messages and Google Gemini.
+- Four native formats: OpenAI Chat Completions, OpenAI Responses API (including ChatGPT device-code sign-in), Anthropic Messages and Google Gemini.
 - Custom base URL and extra headers per provider, plus custom per-model context window limits.
 - Live model list with search and filters for vision, reasoning and image output. New chats start with the last model you picked.
-- Streaming everywhere with automatic silent-drop retry, including tool calls and token usage.
+- Streaming everywhere with automatic silent-drop retry, including tool calls, token usage and a **Usage** screen tracking tokens and estimated cost.
 - Reasoning effort per chat with the thinking in a collapsible block. Anthropic thinking signatures, Gemini thought signatures and OpenAI `reasoning_details` are kept across tool calls.
-- Prompt caching for Claude and image output for models that can draw.
+- Prompt caching for Claude and image generation/editing for OpenAI `gpt-image` models and other models that can draw.
 
 </details>
 
@@ -163,13 +163,9 @@ The app is only a client. It sends your message to the model you chose, the mode
 <summary><b>🛠️ Skills: the agent extends itself</b></summary>
 <br>
 
-- When nothing built-in fits, the agent writes a Python skill, saves it in `workspace/skills/` and runs it with JSON parameters.
-- If it fails, the agent reads the traceback, fixes the code and saves it again.
-- Saved skills are listed for the model in every chat, so it reuses them.
-- Skills can use the standard library, Telegram through `import tg`, and the `phone` module when phone control from Python is on.
-- Saving and running ask first, and skills follow the `run_python` switch.
-- Comes with ready skills: an unread Telegram digest, a storage report, strong passwords and date math.
-- Share skills as `.py` files: export puts one in Downloads, import adds one you received.
+- **Python skills:** When nothing built-in fits, the agent writes a Python skill, saves it in `workspace/skills/` and runs it with JSON parameters. If it fails, the agent reads the traceback, fixes the code and saves it again.
+- Saved Python skills can use the standard library, Telegram through `import tg`, and the `phone` module when phone control from Python is on. Comes with ready skills (unread Telegram digest, storage report, strong passwords, date math) and supports `.py` export/import.
+- **Markdown agent skills (`Settings → Skills`):** Install `SKILL.md` instruction bundles by searching [skills.sh](https://skills.sh), pasting a GitHub/URL link, or importing a local file or `.zip`. Invoke them in chat with `/skill-name` or let the agent load them on demand via `use_skill`.
 
 </details>
 
@@ -204,9 +200,9 @@ The app is only a client. It sends your message to the model you chose, the mode
 <summary><b>📱 Phone and device</b></summary>
 <br>
 
-- Phone control through an accessibility service: the screen as numbered elements, screenshots, taps, typing, swipes, system keys, opening apps and pausing to hand the screen back to you (`phone_handoff`) for sign-ins, CAPTCHAs or 2FA. It never acts on MW Agent+'s own screen.
+- Phone control through an accessibility service: the screen as numbered elements, screenshots, taps, typing, swipes, system keys, opening apps and pausing to hand the screen back to you (`phone_handoff`) for sign-ins, CAPTCHAs or 2FA. Configurable cursor speed (Smooth, Fast, Instant), touch-guard block shield, and switch toggle confirmation. It never acts on MW Agent+'s own screen.
 - Python 3.13 on the phone (Chaquopy) with a `phone` module for long flows and saved routines.
-- Shell in a sandbox (default), Termux, Shizuku or root, with shell-assisted fallback deletion for stubborn workspace files.
+- Shell in a sandbox (default), Termux, Shizuku or root, with background command execution (`stop_command` and automatic completion reports) and shell-assisted fallback deletion for stubborn workspace files.
 - Biometric / screen-lock protection: private and write tools require unlocking the phone when triggered from the lock screen, while your own scheduled tasks and watches continue unattended.
 - Device status, flashlight, volume, clipboard, QR codes and exchange rates.
 - Notifications from other apps, readable once you allow notification access, plus live progress notifications for background agent work.
@@ -221,6 +217,9 @@ The app is only a client. It sends your message to the model you chose, the mode
 <summary><b>💬 Chats and agents</b></summary>
 <br>
 
+- **Incognito chats:** Ephemeral chats backed by an in-memory database and temporary cache attachments that vanish when you leave.
+- **Message queue & mid-stream steering:** Send follow-up messages while a reply is streaming; queued messages appear in a strip above the composer where you can edit or discard them.
+- **Rich chat UI:** Quote pills, clickable file/chat reference chips, inline audio/video players, built-in document/video/GIF lightbox viewers, share-into-app (`SEND` / `PROCESS_TEXT`), and seasonal header decorations.
 - Conversation branching: edit any earlier message or regenerate a reply to explore a new branch, and switch between versions (`< 1 / 2 >`) without losing prior turns.
 - File change snapshots and rollback: workspace files edited by tools are snapshotted with line diffs so you can inspect changes or roll them back in one tap.
 - Live context window meter in the chat header with a token breakdown across system prompt, memories, tools, attachments and messages.
@@ -255,10 +254,10 @@ The app is only a client. It sends your message to the model you chose, the mode
 
 ## 🧰 Tools
 
-**72 built-in tools** plus any MCP server. Each one is **Off**, **Ask** or **Auto**, globally and per agent. An Ask tool pauses the reply with a card: Allow, Deny, or Always allow in this session.
+**76 built-in tools** plus any MCP server. Read-only tools can run in parallel, large outputs spill safely to workspace files, and each tool is **Off**, **Ask** or **Auto**, globally and per agent. An Ask tool pauses the reply with a card: Allow, Deny, or Always allow in this session.
 
 <details>
-<summary><b>Show all 72 tools</b></summary>
+<summary><b>Show all 76 tools</b></summary>
 <br>
 
 #### 🌐 Web and world
@@ -315,20 +314,23 @@ The app is only a client. It sends your message to the model you chose, the mode
 #### 🛠️ Code and skills
 | Tool | What it does | Default |
 |---|---|---|
-| `run_command` | Shell in the sandbox, Termux, Shizuku or root | Ask |
+| `run_command` | Shell in the sandbox, Termux, Shizuku or root (foreground or background) | Ask |
+| `stop_command` | Stop a running background shell command | Auto |
 | `run_python` | Python 3.13 with Telethon and the phone module | Ask |
-| `skill_save` | Save or fix a skill the agent wrote | Ask |
-| `skill_run` | Run a saved skill | Ask |
-| `skill_list` | List skills or show the source of one | Auto |
-| `skill_delete` | Delete a skill | Ask |
-| `skill_export` | Save a skill as a .py file to share | Auto |
-| `skill_import` | Add a skill from a .py file | Ask |
+| `use_skill` | Load instructions or bundled files from an installed Markdown skill | Auto |
+| `skill_save` | Save or fix a Python skill the agent wrote | Ask |
+| `skill_run` | Run a saved Python skill | Ask |
+| `skill_list` | List Python skills or show the source of one | Auto |
+| `skill_delete` | Delete a Python skill | Ask |
+| `skill_export` | Save a Python skill as a .py file to share | Auto |
+| `skill_import` | Add a Python skill from a .py file | Ask |
 
 #### 📁 Files
 | Tool | What it does | Default |
 |---|---|---|
 | `list_files`, `read_file` | Browse and read files in the allowed scope | Auto |
 | `write_file` | Write or append text | Ask |
+| `edit_file` | Replace a targeted snippet inside an existing file | Ask |
 | `send_files` | Show files and images in the chat | Auto |
 | `save_to_downloads` | Put a file in Downloads/MW Agent+ | Auto |
 | `search_local` | Search by meaning through your files and chats | Auto |
@@ -365,6 +367,7 @@ The app is only a client. It sends your message to the model you chose, the mode
 | `show_chart` | Line, bar or pie chart | Auto |
 | `show_diagram` | Flow diagram | Auto |
 | `ask_user` | A multiple-choice question that waits for you | Auto |
+| `todo_write` | Track multi-step task progress inside a reply | Auto |
 
 Tools from MCP servers always start as Ask.
 
@@ -453,7 +456,7 @@ The video may be private, age-restricted, region-locked or larger than the limit
 ```bash
 git clone https://github.com/Andhs-eff/mwagent.git
 cd mwagent
-python -I -m unittest discover -s app/src/test/python
+MW_RUNNER_DIR=app/src/main/python python -I -m unittest discover -s app/src/test/python
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
@@ -463,12 +466,12 @@ Needs JDK 17 and Android SDK Platform 37 (`sdk.dir` in `local.properties` or `AN
 
 **MW Agent+** — ИИ-агент для Android, объединяющий возможности MW AGENT и MD3 Agent: читает экран и нажимает кнопки в приложениях (с передачей управления тебе на шагах входа/2FA), ветвит диалоги и откатывает правки файлов, запускает Python, качает видео, работает с твоим Telegram и сам пишет себе новые навыки.
 
-- 🧠 Любая модель через свой ключ: OpenAI-совместимые, Claude, Gemini, OpenRouter, Ollama, LM Studio; счётчик контекста прямо в шапке чата и авто-повтор при обрыве стрима.
-- 🌿 Ветки сообщений, снимки изменений файлов с откатом в одно касание, боковая панель чатов, таблицы, блоки заметок и LaTeX.
+- 🧠 Любая модель через свой ключ: OpenAI Chat Completions, OpenAI Responses (включая вход в ChatGPT по коду), генерация изображений `gpt-image`, Claude, Gemini, OpenRouter, Ollama, LM Studio; счётчик контекста в шапке, экран расхода токенов/стоимости и авто-повтор при обрыве стрима.
+- 🌿 Инкогнито-чаты, очередь сообщений во время ответа, цитаты-пилюли, ссылки на файлы и чаты, встроенный просмотр документов/видео/GIF, ветки сообщений, снимки изменений файлов с откатом в одно касание, боковая панель чатов, таблицы, блоки заметок и LaTeX.
 - 🎛️ Три режима работы (**Простой**, **Код**, **Всё сразу**), поиск по настройкам, 8 языков интерфейса и оверлей ассистента с шейдером подсветки краёв и прикреплением файлов.
 - ✈️ Telegram через user API: чаты, поиск, отправка сообщений и файлов, скрипты на Telethon.
 - 🎬 Видео и звук по ссылке: YouTube, TikTok, Instagram, X, VK и другие, сразу в `Downloads/MW Agent+`.
-- 🛠️ Навыки: агент сам пишет, сохраняет, экспортирует и чинит недостающую логику на Python.
+- 🛠️ Навыки двух видов: агент сам пишет, сохраняет и чинит Python-навыки, а в **Настройки → Навыки** можно устанавливать Markdown-навыки (`SKILL.md` через поиск `skills.sh`, ссылку или файл) и вызывать их через `/skill`.
 - ⚡ Автоматизации: задачи по расписанию и слежение за новыми сообщениями в Telegram и уведомлениями приложений, фоновые помощники для долгих задач.
 - 🔎 Контакты, журнал звонков, поиск фото в галерее и поиск по смыслу в твоих файлах и чатах.
 - 📲 4 плитки в шторке и виджет на главный экран, живые уведомления о ходе работы, защита приватных инструментов разблокировкой экрана.
