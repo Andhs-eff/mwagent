@@ -37,6 +37,7 @@ object TurnAssembler {
         history: List<MessageEntity>,
         attachments: Map<String, AttachmentContent>,
         continuing: String = "",
+        allowVisionInput: Boolean = true,
     ): List<ChatTurn> {
         val answeredCallIds = history.filter { it.role == MessageRole.TOOL }.mapNotNullTo(HashSet()) { it.toolCallId }
         val keptCallIds = HashSet<String>()
@@ -54,7 +55,7 @@ object TurnAssembler {
             if (message.role != MessageRole.TOOL) flushToolImages()
             when (message.role) {
                 MessageRole.USER -> if (message.status != MessageStatus.ERROR) {
-                    turns += userTurn(message, Attachment.decode(message.attachmentsJson).mapNotNull { attachments[it.id] })
+                    turns += userTurn(message, Attachment.decode(message.attachmentsJson).mapNotNull { attachments[it.id] }, allowVisionInput)
                 }
                 MessageRole.ASSISTANT -> {
                     val calls = decodeToolCalls(message.toolCallsJson).filter { it.id in answeredCallIds }
@@ -84,9 +85,15 @@ object TurnAssembler {
         if (index == 0 || index == turns.lastIndex) turn.copy(cacheBreakpoint = true) else turn
     }
 
-    private fun userTurn(message: MessageEntity, contents: List<AttachmentContent>): ChatTurn {
+    private fun userTurn(message: MessageEntity, contents: List<AttachmentContent>, allowVisionInput: Boolean): ChatTurn {
         val text = buildString {
             append(message.content)
+            if (!allowVisionInput) {
+                Attachment.decode(message.attachmentsJson).filter { it.isImage }.forEach { image ->
+                    if (isNotEmpty()) append("\n\n")
+                    append("Image \"").append(image.name).append("\" was attached but cannot be viewed by the selected model.")
+                }
+            }
             contents.forEach { content ->
                 when (content) {
                     is AttachmentContent.Text -> {
@@ -110,7 +117,7 @@ object TurnAssembler {
         return ChatTurn(
             role = ChatTurn.Role.USER,
             content = text,
-            imageUrls = contents.filterIsInstance<AttachmentContent.Image>().map { it.dataUrl },
+            imageUrls = if (allowVisionInput) contents.filterIsInstance<AttachmentContent.Image>().map { it.dataUrl } else emptyList(),
         )
     }
 

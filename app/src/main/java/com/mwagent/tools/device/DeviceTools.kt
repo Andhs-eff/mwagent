@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 class DeviceStatusTool(private val status: DeviceStatus) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "The phone's current state: battery level, charging, temperature, battery saver, network type and VPN, free storage and RAM, " +
@@ -91,6 +93,8 @@ class SetVolumeTool(private val controls: DeviceControls) : Tool {
 }
 
 class QrCodeTool(private val attachments: AttachmentStore) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Makes a QR code picture and shows it in the chat. Good for links, Wi-Fi access (WIFI:T:WPA;S:<name>;P:<password>;;), " +

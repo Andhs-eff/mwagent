@@ -19,6 +19,8 @@ import com.mwagent.tools.stringProperty
 import kotlinx.serialization.json.JsonObject
 
 class FindContactsTool(private val contacts: PhoneContacts) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Finds people in the phone's contacts by name, part of a name or phone number and returns their numbers and " +
@@ -51,6 +53,8 @@ class FindContactsTool(private val contacts: PhoneContacts) : Tool {
 }
 
 class CallLogTool(private val contacts: PhoneContacts, private val clock: ReminderClock = ReminderClock()) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Reads the phone's call history, newest first: who called, missed calls, how long a call took. " +

@@ -14,6 +14,9 @@ data class ScreenElement(
     val className: String,
     val partial: Boolean = false,
     val scrollMoves: String = "",
+    val enabled: Boolean = true,
+    val occludedByIme: Boolean = false,
+    val inheritedLabel: Boolean = false,
 ) {
     val labelParts: List<String> get() = label.split(LABEL_SEPARATOR).map { it.trim() }.filter { it.isNotEmpty() }
 

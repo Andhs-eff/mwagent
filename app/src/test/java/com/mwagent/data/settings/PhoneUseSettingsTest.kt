@@ -14,6 +14,23 @@ class PhoneUseSettingsTest {
     }
 
     @Test
+    fun `older phone use settings without a speed default to smooth`() {
+        val loaded = json.decodeFromString(ToolSettings.serializer(), """{"phoneUse":{"cursorTrail":true}}""")
+
+        assertEquals(CursorSpeed.SMOOTH, loaded.phoneUse.cursorSpeed)
+        assertEquals(CursorSpeed.SMOOTH, PhoneUseSettings().cursorSpeed)
+    }
+
+    @Test
+    fun `every cursor speed survives settings serialization`() {
+        CursorSpeed.entries.forEach { speed ->
+            val encoded = json.encodeToString(ToolSettings.serializer(), ToolSettings(phoneUse = PhoneUseSettings(cursorSpeed = speed)))
+
+            assertEquals(speed, json.decodeFromString(ToolSettings.serializer(), encoded).phoneUse.cursorSpeed)
+        }
+    }
+
+    @Test
     fun `phone use settings survive a round trip`() {
         val changed = PhoneUseSettings(touchGuard = TouchGuard.OBSERVE, tapSound = TapSound.MOUSE, agentPlacement = AgentPlacement.HIDDEN, cursorTrail = true)
         val raw = json.encodeToString(ToolSettings.serializer(), ToolSettings(phoneUse = changed))

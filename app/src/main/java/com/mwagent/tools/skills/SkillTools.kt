@@ -116,6 +116,8 @@ class SkillRunTool(private val skills: SkillLibrary, private val python: RunPyth
 }
 
 class SkillListTool(private val skills: SkillLibrary) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Lists saved skills, or with name returns the source of one so you can read or improve it.",

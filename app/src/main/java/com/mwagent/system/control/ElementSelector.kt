@@ -54,6 +54,8 @@ object ElementPicker {
 
     private fun exactlyOne(selector: ElementSelector, matching: List<ScreenElement>): ScreenElement? {
         val wanted = selector.text ?: return null
-        return matching.filter { element -> element.labelParts.any { it.equals(wanted, ignoreCase = true) } }.singleOrNull()
+        val exact = matching.filter { element -> element.labelParts.any { it.equals(wanted, ignoreCase = true) } }
+        if (exact.size == 1) return exact.single()
+        return exact.filterNot { it.inheritedLabel }.singleOrNull()
     }
 }

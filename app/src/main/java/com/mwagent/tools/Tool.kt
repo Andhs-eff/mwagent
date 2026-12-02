@@ -21,6 +21,10 @@ interface Tool {
 
     val endsTurn: Boolean get() = false
 
+    val parallelSafe: Boolean get() = false
+
+    val visionOnly: Boolean get() = false
+
     val defaultPermission: ToolPermission get() = ToolPermission.AUTO
 
     val timeoutMs: Long get() = DEFAULT_TOOL_TIMEOUT_MS
@@ -32,7 +36,7 @@ interface Tool {
     suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome = execute(arguments, settings)
 }
 
-data class ToolContext(val chatId: String)
+data class ToolContext(val chatId: String, val supportsVision: Boolean = true, val onUnconfirmedToggle: (() -> Unit)? = null)
 
 interface ContextualTool : Tool {
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =

@@ -45,8 +45,9 @@ class PhoneScreenTool(control: PhoneControl) : PhoneTool(control) {
 
     override fun promptNote(settings: ToolSettings) = listOf(
         "You can operate the phone. Work in a loop: look with $NAME, act with ${PhoneActionTool.NAME}, read what it returns, repeat until the goal is reached. " +
-            "An action returns only what changed (new, changed and gone elements, '+N changed' when more changed than is listed), or the whole screen after open_app, home, back or any move to another screen: do not call $NAME again to check the result. " +
-            "Call $NAME only when you see '+N changed', 'numbers moved' or need the elements you cannot see in the result. Pass observe=screenshot to get a picture with the result, it also arrives by itself when the app exposes almost no elements (games, maps, canvases).",
+            "An action returns only what changed (new, changed and gone elements, '+N changed' when more changed than is listed), or the whole screen after open_app, open_setting, home, back or any move to another screen: do not call $NAME again to check the result. " +
+            "Use open_setting (wifi, bluetooth, location, display, sound, notifications, notification_access, apps, app_details, app_notifications, battery, battery_optimization, storage, security, accessibility, developer_options, language, etc.) to jump straight to a Settings page instead of walking through Settings menus. " +
+            "Call $NAME only when you see '+N changed', 'numbers moved' or need the elements you cannot see in the result. For image-capable models, pass observe=screenshot to get a picture with the result; it can also arrive when an app exposes almost no elements (games, maps, canvases).",
         "Every phone call carries a 'say' phrase that the user sees next to the cursor: one short sentence, first person, in the user's language, about what you do right now, like \"Opening Settings\" or \"Scrolling to find Wi-Fi\". Plain text, no markdown, at most ${PhoneSay.MAX_CHARS} characters.",
         "Element numbers go stale as soon as the screen changes, so take them from the screen the last action returned, or address elements by 'target' (text, id or role). " +
             "Use scroll_to with a target to reach something off screen instead of scrolling blindly, wait_for with an explicit timeout_ms after anything that loads instead of guessing a pause, and 'steps' to batch a sequence you are sure about.",
@@ -56,7 +57,7 @@ class PhoneScreenTool(control: PhoneControl) : PhoneTool(control) {
             "Pass it after a long task with many steps, when you collected something the user has to read, when you could not finish, or when you need an answer or a decision. " +
             "Do not pass it when the screen you reached is the point of the request, like opening Settings, the gallery, an app, a contact or a page, or flipping a switch: then stay there and keep your reply to one short line.",
         "If the context block says the user opened you over an app, that app is already on screen: act in it, and do not close it, go home or open it again unless the user asks.",
-        "If an action fails or changes nothing, do not repeat it more than twice: pick another element, scroll, or look at the pixels with ${PhoneScreenshotTool.NAME} (games, canvases and custom views have no text list).",
+        "If an action fails or changes nothing, do not repeat it more than twice: pick another element, scroll, or, if an image-capable model is available, look at the pixels with ${PhoneScreenshotTool.NAME} (games, canvases and custom views have no text list). If a tap says a switch state did not change or could not be confirmed, stop phone actions in this reply and report the uncertainty; never tap the switch again automatically, even with a different target.",
         "Never enter passwords or payment details, and never confirm purchases or deletions, unless the user said so in this chat.",
     ).joinToString("\n")
 
@@ -73,6 +74,8 @@ class PhoneScreenTool(control: PhoneControl) : PhoneTool(control) {
 }
 
 class PhoneScreenshotTool(control: PhoneControl, private val attachments: AttachmentStore) : PhoneTool(control) {
+    override val visionOnly = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Takes a picture of the phone screen so you can see it, not only read its text. " +
@@ -121,7 +124,7 @@ class PhoneActionTool(control: PhoneControl, private val attachments: Attachment
     override val spec = ToolSpec(
         name = NAME,
         description = "Performs actions on the phone, then reports what changed on the screen: new, changed and gone elements, with '+N changed' when more changed than fits. " +
-            "After open_app, home, back or any action that moves to another screen it returns the whole screen like ${PhoneScreenTool.NAME}, so you do not need to read it again. " +
+            "After open_app, open_setting, home, back or any action that moves to another screen it returns the whole screen like ${PhoneScreenTool.NAME}, so you do not need to read it again. " +
             "Actions: ${PhoneRequestParser.ACTIONS}. Pass one with 'action', or up to ${PhoneRequestParser.MAX_STEPS} in a batch with 'steps'. " +
             "Element numbers come from the latest ${PhoneScreenTool.NAME} or $NAME result; 'target' finds an element by its text, id or role instead. " +
             "Prefer elements and targets over coordinates. To move through a list or a page use scroll or scroll_to, and keep swipe for gestures like pulling a shade or paging a carousel.",
@@ -132,13 +135,26 @@ class PhoneActionTool(control: PhoneControl, private val attachments: Attachment
 
     override val timeoutMs = TIMEOUT_MS
 
-    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =
+        executeAction(arguments, supportsVision = true)
+
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome {
+        control.session.begin(context.chatId)
+        arguments.optionalBoolean(RETURN_TO_CHAT)?.let(control.session::openChatWhenDone)
+        return executeAction(arguments, context.supportsVision, context.onUnconfirmedToggle)
+    }
+
+    private suspend fun executeAction(arguments: JsonObject, supportsVision: Boolean, onUnconfirmedToggle: (() -> Unit)? = null): ToolOutcome {
         if (!control.isReady()) return ToolOutcome.error(PhoneControl.NOT_CONNECTED)
         val request = PhoneRequestParser.parse(arguments)
         val report = control.run(request) ?: return ToolOutcome.error(PhoneControl.NOT_CONNECTED)
+        if (report.hasUnconfirmedToggle) onUnconfirmedToggle?.invoke()
         val text = report.render()
         if (report.failed) return ToolOutcome.error(text)
-        val wantsPicture = request.observe == Observe.SCREENSHOT || (report.sparseScreen && request.observe != Observe.NONE)
+        if (!supportsVision && request.observe == Observe.SCREENSHOT) {
+            return ToolOutcome("$text\n\nNo screenshot was sent: the selected model does not accept images.")
+        }
+        val wantsPicture = supportsVision && (request.observe == Observe.SCREENSHOT || (report.sparseScreen && request.observe != Observe.NONE))
         return if (wantsPicture) withScreenshot(text) else ToolOutcome(text)
     }
 

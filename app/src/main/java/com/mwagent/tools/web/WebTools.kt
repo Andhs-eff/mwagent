@@ -17,6 +17,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 class WebSearchTool(private val searcher: WebSearcher) : Tool {
     private val json = Json
 
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Searches the web. Returns titles, links and snippets. " +
@@ -43,6 +45,8 @@ class WebSearchTool(private val searcher: WebSearcher) : Tool {
 }
 
 class ReadWebpageTool(private val fetcher: PageFetcher) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Opens a web page by URL and returns its readable text, usually as markdown. " +

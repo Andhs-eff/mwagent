@@ -27,6 +27,8 @@ class FindPhotosTool(
     private val attachments: AttachmentStore,
     private val clock: ReminderClock = ReminderClock(),
 ) : Tool {
+    override val visionOnly = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Looks through the photos in the phone's gallery, newest first, and shows you small previews so you can see " +
@@ -81,6 +83,8 @@ class FindPhotosTool(
 }
 
 class GetPhotoTool(private val photos: PhotoLibrary, private val attachments: AttachmentStore) : Tool {
+    override val visionOnly = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Opens one gallery photo in full size by its id from ${FindPhotosTool.NAME}, so you can read small text on it, " +

@@ -10,6 +10,7 @@ import com.mwagent.llm.ToolSpec
 import com.mwagent.system.files.DeviceFiles
 import com.mwagent.system.files.FileAccessException
 import com.mwagent.tools.Tool
+import com.mwagent.tools.ToolContext
 import com.mwagent.tools.ToolArgumentException
 import com.mwagent.tools.ToolOutcome
 import com.mwagent.tools.booleanProperty
@@ -41,6 +42,8 @@ internal fun fileScopeNote(files: DeviceFiles, settings: ToolSettings): String {
 }
 
 class ListFilesTool(private val files: DeviceFiles) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Lists a folder on the phone: subfolders first, then files with size and modification time.",
@@ -74,7 +77,7 @@ class ReadFileTool(private val files: DeviceFiles, private val store: Attachment
     override val spec = ToolSpec(
         name = NAME,
         description = "Reads a file on the phone. Text files come back as text, in parts for long files: " +
-            "when the result says it is truncated, call again with the given offset. Images are shown to you so you can look at them. " +
+            "when the result says it is truncated, call again with the given offset. Images can be shown only to image-capable models. " +
             "Other binary files cannot be read here.",
         parameters = objectSchema(required = listOf("path")) {
             stringProperty("path", "File path")
@@ -84,11 +87,18 @@ class ReadFileTool(private val files: DeviceFiles, private val store: Attachment
 
     override fun promptNote(settings: ToolSettings) = fileScopeNote(files, settings)
 
-    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =
+        read(arguments, settings, supportsVision = true)
+
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome =
+        read(arguments, settings, context.supportsVision)
+
+    private suspend fun read(arguments: JsonObject, settings: ToolSettings, supportsVision: Boolean): ToolOutcome {
         val file = files.resolve(arguments.requireString("path"))
         val offset = (arguments.optionalInt("offset") ?: 0).coerceAtLeast(0)
         val mimeType = TextFormats.guessMimeType(file.name)
         return if (mimeType.startsWith("image/")) {
+            if (!supportsVision) return ToolOutcome.error("The selected model cannot view images in read_file; choose an image-capable model")
             val image = files.withLocalCopy(file, settings.access.files, MAX_IMAGE_BYTES) { store.importLocal(it, forModel = true) }
             ToolOutcome("${file.path} is attached below as an image", attachments = listOf(image))
         } else {

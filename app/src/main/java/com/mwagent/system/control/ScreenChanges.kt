@@ -56,7 +56,14 @@ data class ScreenChanges(
 
         private fun key(element: ScreenElement): String = if (element.label.isEmpty()) element.role else "${element.role} \"${element.label}\""
 
-        private fun state(element: ScreenElement) = Triple(element.checked, element.focused, element.scrollMoves)
+        private data class ElementState(
+            val checked: Boolean?,
+            val focused: Boolean,
+            val enabled: Boolean,
+            val scrollMoves: String,
+        )
+
+        private fun state(element: ScreenElement) = ElementState(element.checked, element.focused, element.enabled, element.scrollMoves)
 
         private val ScreenElement.isActionable: Boolean get() = clickable || editable || scrollable || checked != null
     }

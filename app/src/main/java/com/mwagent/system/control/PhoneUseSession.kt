@@ -1,6 +1,8 @@
 package com.mwagent.system.control
 
+import com.mwagent.data.settings.CursorSpeed
 import com.mwagent.data.settings.PhoneUseSettings
+import com.mwagent.data.settings.TouchGuard
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,20 +42,25 @@ data class TouchArea(val left: Int, val top: Int, val right: Int, val bottom: In
 
 private data class Acknowledged(val arrived: Int = 0, val pressed: Int = 0)
 
+data class TouchPassState(val areas: List<TouchArea> = emptyList(), val revision: Long = 0L)
+
+class TouchPassUnavailableException : IllegalStateException("The phone overlay did not confirm touch pass-through; no gesture was sent")
+
 class PhoneUseSession {
     private val activeChat = MutableStateFlow<String?>(null)
     private val cursorState = MutableStateFlow(CursorState())
     private val acknowledged = MutableStateFlow(Acknowledged())
-    private val gestureAreas = MutableStateFlow<List<TouchArea>>(emptyList())
+    private val touchPass = MutableStateFlow(TouchPassState())
+    private val touchPassApplied = MutableStateFlow(0L)
     private val hiding = MutableStateFlow(0)
     private val onScreen = MutableStateFlow(false)
 
     val settings = MutableStateFlow(PhoneUseSettings())
     val chatId: StateFlow<String?> = activeChat.asStateFlow()
     val cursor: StateFlow<CursorState> = cursorState.asStateFlow()
-    val gestures: StateFlow<List<TouchArea>> = gestureAreas.asStateFlow()
-    val isPassingTouches = gestureAreas.map { it.isNotEmpty() }
-    val touchesPassing: Boolean get() = gestureAreas.value.isNotEmpty()
+    val gestures: StateFlow<TouchPassState> = touchPass.asStateFlow()
+    val isPassingTouches = touchPass.map { it.areas.isNotEmpty() }
+    val touchesPassing: Boolean get() = touchPass.value.areas.isNotEmpty()
     val isOverlayHidden = hiding.map { it > 0 }
 
     @Volatile
@@ -79,6 +86,10 @@ class PhoneUseSession {
         onScreen.value = shown
     }
 
+    fun touchPassApplied(revision: Long) {
+        if (revision == touchPass.value.revision) touchPassApplied.value = revision
+    }
+
     fun arrived(aimToken: Int) {
         acknowledged.update { it.copy(arrived = max(it.arrived, aimToken)) }
     }
@@ -88,20 +99,23 @@ class PhoneUseSession {
     }
 
     suspend fun aim(x: Int, y: Int, caption: String?) {
+        val speed = settings.value.cursorSpeed
         val token = cursorState.updateAndGet {
-            it.copy(x = x.toFloat(), y = y.toFloat(), travelMs = null, waiting = false, aimToken = it.aimToken + 1).withCaption(caption)
+            it.copy(x = x.toFloat(), y = y.toFloat(), travelMs = if (speed == CursorSpeed.INSTANT) 0 else null, waiting = false, aimToken = it.aimToken + 1).withCaption(caption)
         }.aimToken
-        if (onScreen.value) withTimeoutOrNull(ARRIVAL_TIMEOUT_MS) { acknowledged.first { it.arrived >= token } }
+        if (!onScreen.value || speed == CursorSpeed.INSTANT) return
+        val timeout = if (speed == CursorSpeed.FAST) FAST_ARRIVAL_TIMEOUT_MS else ARRIVAL_TIMEOUT_MS
+        withTimeoutOrNull(timeout) { acknowledged.first { it.arrived >= token } }
     }
 
     suspend fun <T> click(x: Int, y: Int, caption: String?, action: suspend () -> T): T {
         aim(x, y, caption)
-        return pressing(TouchArea(x, y, x, y), action)
+        return pressing(TouchArea(x, y, x, y), waitForBlockTap = true, action)
     }
 
     suspend fun <T> doubleClick(x: Int, y: Int, caption: String?, action: suspend () -> T): T {
         aim(x, y, caption)
-        return pressing(TouchArea(x, y, x, y)) {
+        return pressing(TouchArea(x, y, x, y), waitForBlockTap = true) {
             coroutineScope {
                 val second = launch {
                     delay(PhoneGestures.TAP_MS)
@@ -135,11 +149,14 @@ class PhoneUseSession {
     }
 
     suspend fun <T> passingTouches(area: TouchArea, block: suspend () -> T): T {
-        gestureAreas.update { it + area }
+        val revision = touchPass.updateAndGet { it.copy(areas = it.areas + area, revision = it.revision + 1) }.revision
         try {
+            if (onScreen.value && withTimeoutOrNull(TOUCH_PASS_TIMEOUT_MS) { touchPassApplied.first { it >= revision } } == null) {
+                throw TouchPassUnavailableException()
+            }
             return block()
         } finally {
-            gestureAreas.update { areas -> areas.toMutableList().also { it.remove(area) } }
+            touchPass.update { state -> state.copy(areas = state.areas.toMutableList().also { it.remove(area) }, revision = state.revision + 1) }
         }
     }
 
@@ -154,18 +171,21 @@ class PhoneUseSession {
         }
     }
 
-    private suspend fun <T> pressing(area: TouchArea, action: suspend () -> T): T = passingTouches(area) {
+    private suspend fun <T> pressing(area: TouchArea, waitForBlockTap: Boolean = false, action: suspend () -> T): T = passingTouches(area) {
         try {
-            pressDown()
+            pressDown(waitForBlockTap)
             action()
         } finally {
             cursorState.update { it.copy(pressed = false) }
         }
     }
 
-    private suspend fun pressDown() {
+    private suspend fun pressDown(waitForBlockTap: Boolean) {
         val token = cursorState.updateAndGet { it.copy(pressed = true, pressToken = it.pressToken + 1) }.pressToken
-        if (onScreen.value) withTimeoutOrNull(PRESS_TIMEOUT_MS) { acknowledged.first { it.pressed >= token } }
+        if (onScreen.value && (settings.value.cursorSpeed == CursorSpeed.SMOOTH ||
+                waitForBlockTap && settings.value.touchGuard == TouchGuard.BLOCK)) {
+            withTimeoutOrNull(PRESS_TIMEOUT_MS) { acknowledged.first { it.pressed >= token } }
+        }
     }
 
     private fun CursorState.withCaption(caption: String?) =
@@ -173,7 +193,9 @@ class PhoneUseSession {
 
     private companion object {
         const val ARRIVAL_TIMEOUT_MS = 900L
+        const val FAST_ARRIVAL_TIMEOUT_MS = 350L
         const val PRESS_TIMEOUT_MS = 400L
+        const val TOUCH_PASS_TIMEOUT_MS = 900L
         const val HIDE_SETTLE_MS = 140L
     }
 }

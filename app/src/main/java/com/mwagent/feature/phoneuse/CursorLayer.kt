@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.mwagent.data.settings.AgentPlacement
+import com.mwagent.data.settings.CursorSpeed
 import com.mwagent.data.settings.PhoneUseSettings
 import com.mwagent.system.control.CursorState
 import com.mwagent.ui.avatar.LocalAgentLook
@@ -68,7 +69,7 @@ fun CursorLayer(cursor: CursorState, settings: PhoneUseSettings, acknowledgement
         var placed by remember { mutableStateOf(false) }
         val arrivalRadius = sizePx * ARRIVAL_RADIUS_SHARE
 
-        LaunchedEffect(cursor.aimToken, screen.value) {
+        LaunchedEffect(cursor.aimToken, screen.value, settings.cursorSpeed) {
             if (screen.value == Offset.Zero) return@LaunchedEffect
             if (!placed) {
                 position.snapTo(screen.value / 2f)
@@ -76,8 +77,14 @@ fun CursorLayer(cursor: CursorState, settings: PhoneUseSettings, acknowledgement
             }
             val target = if (cursor.x != null && cursor.y != null) Offset(cursor.x, cursor.y) else screen.value / 2f
             val token = cursor.aimToken
+            if (cursor.travelMs == 0 || settings.cursorSpeed == CursorSpeed.INSTANT) {
+                position.snapTo(target)
+                acknowledgements.onArrived(token)
+                return@LaunchedEffect
+            }
+            val stiffness = if (settings.cursorSpeed == CursorSpeed.FAST) MOVE_STIFFNESS_FAST else MOVE_STIFFNESS
             val spec = cursor.travelMs?.let { tween<Offset>(it, easing = FastOutSlowInEasing) }
-                ?: spring(dampingRatio = MOVE_DAMPING, stiffness = MOVE_STIFFNESS)
+                ?: spring(dampingRatio = MOVE_DAMPING, stiffness = stiffness)
             coroutineScope {
                 launch {
                     snapshotFlow { (position.value - target).getDistance() <= arrivalRadius }.first { it }
@@ -209,6 +216,7 @@ private val CAPTION_MAX_WIDTH: Dp = 260.dp
 private const val ARRIVAL_RADIUS_SHARE = 0.25f
 private const val MOVE_DAMPING = 0.92f
 private const val MOVE_STIFFNESS = 240f
+private const val MOVE_STIFFNESS_FAST = 620f
 private const val CAPTION_IDLE_MS = 4_000L
 private const val CAPTION_FADE_MS = 180
 private const val CAPTION_LINES = 3

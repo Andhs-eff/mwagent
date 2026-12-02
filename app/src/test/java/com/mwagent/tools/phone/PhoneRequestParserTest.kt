@@ -6,6 +6,7 @@ import com.mwagent.system.control.Observe
 import com.mwagent.system.control.PhoneAction
 import com.mwagent.system.control.ScreenPoint
 import com.mwagent.system.control.SwipeDirection
+import com.mwagent.system.control.SystemSetting
 import com.mwagent.system.control.Target
 import com.mwagent.system.control.WaitCondition
 import com.mwagent.tools.ToolArgumentException
@@ -134,6 +135,65 @@ class PhoneRequestParserTest {
         assertEquals(900L, action.durationMs)
         assertThrows(ToolArgumentException::class.java) { parse("""{"action":"drag","path":[{"x":10,"y":20}]}""") }
         assertThrows(ToolArgumentException::class.java) { parse("""{"action":"drag"}""") }
+    }
+
+    @Test
+    fun `open_setting parses a known system screen without an app`() {
+        assertEquals(PhoneAction.OpenSetting(SystemSetting.WIFI), single("""{"action":"open_setting","setting":"wifi"}"""))
+        assertEquals(PhoneAction.OpenSetting(SystemSetting.SETTINGS), single("""{"action":"open_setting","setting":"settings"}"""))
+    }
+
+    @Test
+    fun `open_setting requires an app for per-app screens and trims its name`() {
+        assertEquals(
+            PhoneAction.OpenSetting(SystemSetting.APP_DETAILS, "com.example.reader"),
+            single("""{"action":"open_setting","setting":"app_details","app":"  com.example.reader  "}"""),
+        )
+        assertEquals(
+            PhoneAction.OpenSetting(SystemSetting.APP_NOTIFICATIONS, "Reader"),
+            single("""{"action":"open_setting","setting":"app_notifications","app":"Reader"}"""),
+        )
+        listOf("app_details", "app_notifications").forEach { setting ->
+            for (appField in listOf("", ",\"app\":\"   \"", ",\"app\":null")) {
+                val error = assertThrows(ToolArgumentException::class.java) {
+                    parse("""{"action":"open_setting","setting":"$setting"$appField}""")
+                }
+                assertTrue(error.message!!.contains("needs 'app'"))
+            }
+        }
+    }
+
+    @Test
+    fun `open_setting accepts optional per-app targeting and rejects it elsewhere`() {
+        listOf(SystemSetting.OVERLAY_PERMISSION, SystemSetting.MODIFY_SYSTEM_SETTINGS, SystemSetting.UNKNOWN_SOURCES, SystemSetting.ALL_FILES_ACCESS).forEach { setting ->
+            assertEquals(PhoneAction.OpenSetting(setting), single("""{"action":"open_setting","setting":"${setting.key}"}"""))
+            assertEquals(
+                PhoneAction.OpenSetting(setting, "com.example.reader"),
+                single("""{"action":"open_setting","setting":"${setting.key}","app":"com.example.reader"}"""),
+            )
+        }
+        val error = assertThrows(ToolArgumentException::class.java) {
+            parse("""{"action":"open_setting","setting":"wifi","app":"com.example.reader"}""")
+        }
+        assertTrue(error.message!!.contains("does not accept 'app'"))
+    }
+
+    @Test
+    fun `open_setting rejects missing and unknown keys`() {
+        val missing = assertThrows(ToolArgumentException::class.java) { parse("""{"action":"open_setting"}""") }
+        assertTrue(missing.message!!.contains("'setting'"))
+        val unknown = assertThrows(ToolArgumentException::class.java) {
+            parse("""{"action":"open_setting","setting":"Wi-Fi"}""")
+        }
+        assertTrue(unknown.message!!.contains("Unknown setting 'Wi-Fi'"))
+        assertTrue(unknown.message!!.contains("wifi"))
+    }
+
+    @Test
+    fun `open_setting works as a step in a batch`() {
+        val request = parse("""{"steps":[{"action":"open_setting","setting":"app_details","app":"Reader"},{"action":"press","key":"back"}]}""")
+        assertEquals(PhoneAction.OpenSetting(SystemSetting.APP_DETAILS, "Reader"), request.steps[0].action)
+        assertEquals(PhoneAction.Press(GlobalKey.BACK), request.steps[1].action)
     }
 
     @Test

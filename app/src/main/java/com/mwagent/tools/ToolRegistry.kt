@@ -30,21 +30,29 @@ class ToolRegistry(private val builtIn: List<Tool>, private val sources: List<To
 
     val all: List<Tool> get() = builtIn + connected().filter { it.spec.name !in builtInByName }
 
-    fun specs(settings: ToolSettings): List<ToolSpec> = all.filter { permission(it, settings) != ToolPermission.OFF }.map { it.spec }
+    fun specs(settings: ToolSettings, allowVisionTools: Boolean = true): List<ToolSpec> =
+        all.filter { permission(it, settings) != ToolPermission.OFF && (allowVisionTools || !it.visionOnly) }.map { it.spec }
 
     fun permission(tool: Tool, settings: ToolSettings): ToolPermission = settings.permission(tool.spec.name, tool.defaultPermission)
 
     fun permission(toolName: String, settings: ToolSettings): ToolPermission =
         find(toolName)?.let { permission(it, settings) } ?: ToolPermission.OFF
 
-    fun promptNotes(settings: ToolSettings): List<String> =
-        all.filter { permission(it, settings) != ToolPermission.OFF }.mapNotNull { it.promptNote(settings) }.distinct()
+    fun promptNotes(settings: ToolSettings, allowVisionTools: Boolean = true): List<String> =
+        all.filter { permission(it, settings) != ToolPermission.OFF && (allowVisionTools || !it.visionOnly) }
+            .mapNotNull { it.promptNote(settings) }
+            .distinct()
 
     fun endsTurn(call: ToolCall): Boolean = find(call.name)?.endsTurn == true
+
+    fun isParallelSafe(toolName: String): Boolean = find(toolName)?.parallelSafe == true
 
     suspend fun run(call: ToolCall, settings: ToolSettings, context: ToolContext): ToolOutcome {
         val tool = find(call.name)?.takeIf { permission(it, settings) != ToolPermission.OFF }
             ?: return ToolOutcome.error("Tool \"${call.name}\" is not available")
+        if (tool.visionOnly && !context.supportsVision) {
+            return ToolOutcome.error("Tool \"${call.name}\" needs a model that accepts images")
+        }
         val arguments = parseArguments(call.arguments)
             ?: return ToolOutcome.error("Arguments are not a JSON object: ${call.arguments.take(ARGUMENT_PREVIEW_CHARS)}")
         return try {

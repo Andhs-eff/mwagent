@@ -46,6 +46,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -162,6 +164,9 @@ class ConversationRunner(
         val model = resolveModel(chatId, current) ?: return chats.save(errorMessage(chatId, NO_MODEL_SELECTED))
         val agent = current.agents.forChat(chats.chat(chatId)?.agentId)
         val toolSettings = agent.tools(current.tools)
+        val turn = currentCoroutineContext()[Job] ?: Any()
+        var unconfirmedToggle = false
+        approvals.beginTurn(chatId, turn)
         try {
             var failedRound = if (resuming) chats.history(chatId).lastOrNull()?.takeIf(::isFailedRound) else null
             var failures = 0
@@ -176,12 +181,20 @@ class ConversationRunner(
                         failures = 0
                         failedRound = null
                         if (outcome.draft.toolCalls.isEmpty()) return labelLater(chatId, model, current)
-                        val endsTurn = runTools(chatId, outcome.draft, toolSettings, activeGate)
+                        val info = catalog.infoLoaded(model.provider.id, model.modelId)
+                        val endsTurn = runTools(chatId, outcome.draft, toolSettings, activeGate, info, turn) { unconfirmedToggle = true }
+                        if (unconfirmedToggle) {
+                            chats.startAssistantMessage(chatId, model.modelId).let { message ->
+                                chats.save(message.copy(content = UNCONFIRMED_TOGGLE_REPLY, status = MessageStatus.COMPLETE, finishedAt = clock()))
+                            }
+                            return
+                        }
                         if (endsTurn) return
                     }
                 }
             }
         } finally {
+            approvals.clearTurn(chatId, turn)
             val self = currentCoroutineContext()[Job]
             _drafts.update { drafts -> if (jobs[chatId].let { it == null || it === self }) drafts - chatId else drafts }
         }
@@ -218,11 +231,12 @@ class ConversationRunner(
             output = traits.output,
             explicitCaching = info.family == ModelFamily.CLAUDE,
         )
+        val allowVisionTools = traits.vision
         val toolSpecs = toolSpecsFor(info, toolSettings)
         val message = resumed?.let { chats.reopen(it, model.modelId) } ?: chats.startAssistantMessage(chatId, model.modelId)
         val written = resumed?.content.orEmpty()
         val history = TurnAssembler.recent(chats.history(chatId).filterNot { it.id == message.id }, chats.chat(chatId)?.contextTurns)
-        val turns = buildTurns(agent, toolSettings, history, continuing = written, activeGate = activeGate)
+        val turns = buildTurns(agent, toolSettings, history, continuing = written, activeGate = activeGate, allowVisionTools = allowVisionTools)
         val prompt = promptFingerprint(turns, toolSpecs)
         val accumulator = ToolCallAccumulator()
         var draft = StreamingDraft(message.id, content = written, reasoning = "", toolCalls = emptyList(), runningCallIds = emptySet(), awaitingCallId = null, usage = null)
@@ -259,29 +273,54 @@ class ConversationRunner(
         tools.awaitReady()
         val info = catalog.infoLoaded(model.provider.id, model.modelId)
         val history = TurnAssembler.recent(chats.history(chatId), chats.chat(chatId)?.contextTurns)
-        return PromptPreview(buildTurns(agent, toolSettings, history, continuing = "", activeGate = gate), toolSpecsFor(info, toolSettings))
+        return PromptPreview(buildTurns(agent, toolSettings, history, continuing = "", activeGate = gate, allowVisionTools = info.traits.vision), toolSpecsFor(info, toolSettings))
     }
 
     private fun toolSpecsFor(info: ModelInfo, toolSettings: ToolSettings): List<ToolSpec> =
-        if (info.traits.output == ModelOutput.IMAGE || info.toolUse == false) emptyList() else tools.specs(toolSettings)
+        if (info.traits.output == ModelOutput.IMAGE || info.toolUse == false) emptyList()
+        else tools.specs(toolSettings, allowVisionTools = info.traits.vision)
 
-    private suspend fun runTools(chatId: String, round: StreamingDraft, toolSettings: ToolSettings, activeGate: ToolGate): Boolean {
-        for (call in round.toolCalls) {
-            val outcome = if (isApproved(chatId, round, call, toolSettings)) {
-                publish(chatId, round.copy(runningCallIds = setOf(call.id)))
-                if (activeGate.admit(call.name)) tools.run(call, toolSettings, ToolContext(chatId)) else ToolOutcome.error(LOCKED_REFUSAL)
-            } else {
-                ToolOutcome.denied()
-            }
-            chats.appendToolResult(chatId, call.id, outcome.content, outcome.messageStatus, outcome.attachments)
-        }
+    private suspend fun runTools(
+        chatId: String,
+        round: StreamingDraft,
+        toolSettings: ToolSettings,
+        activeGate: ToolGate,
+        info: ModelInfo,
+        turn: Any,
+        onUnconfirmedToggle: () -> Unit,
+    ): Boolean {
+        val allowVisionInput = info.traits.vision
+        var unsafeToggle = false
+        val context = ToolContext(chatId, supportsVision = allowVisionInput, onUnconfirmedToggle = {
+            unsafeToggle = true
+            onUnconfirmedToggle()
+        })
+        dispatchToolCalls(
+            calls = round.toolCalls,
+            isParallelSafe = tools::isParallelSafe,
+            shouldSkip = { unsafeToggle },
+            isPreApproved = { call -> isPreApproved(chatId, call, toolSettings, turn) },
+            approve = { call -> isApproved(chatId, round, call, toolSettings, turn) },
+            onRunning = { ids -> publish(chatId, round.copy(runningCallIds = ids)) },
+            execute = { call ->
+                if (unsafeToggle) ToolOutcome.error("Skipped because a switch tap in this reply was not confirmed.")
+                else if (activeGate.admit(call.name)) sanitizeVisionOutcome(tools.run(call, toolSettings, context), allowVisionInput)
+                else ToolOutcome.error(LOCKED_REFUSAL)
+            },
+            onResult = { call, outcome ->
+                chats.appendToolResult(chatId, call.id, outcome.content, outcome.messageStatus, outcome.attachments)
+            },
+        )
         return round.toolCalls.all(tools::endsTurn)
     }
 
-    private suspend fun isApproved(chatId: String, round: StreamingDraft, call: ToolCall, settings: ToolSettings): Boolean {
-        if (tools.permission(call.name, settings) != ToolPermission.ASK || approvals.isAllowedForSession(chatId, call.name)) return true
+    private fun isPreApproved(chatId: String, call: ToolCall, settings: ToolSettings, turn: Any): Boolean =
+        tools.permission(call.name, settings) != ToolPermission.ASK || approvals.isAllowedForSession(chatId, call.name, turn)
+
+    private suspend fun isApproved(chatId: String, round: StreamingDraft, call: ToolCall, settings: ToolSettings, turn: Any): Boolean {
+        if (isPreApproved(chatId, call, settings, turn)) return true
         publish(chatId, round.copy(awaitingCallId = call.id))
-        return approvals.request(chatId, call)
+        return approvals.request(chatId, call, turn)
     }
 
     private suspend fun buildTurns(
@@ -290,12 +329,14 @@ class ConversationRunner(
         history: List<MessageEntity>,
         continuing: String,
         activeGate: ToolGate,
+        allowVisionTools: Boolean = true,
     ): List<ChatTurn> {
         val contents = mutableMapOf<String, AttachmentContent>()
         history.flatMap { Attachment.decode(it.attachmentsJson) }.forEach { attachment ->
+            if (!allowVisionTools && attachment.isImage) return@forEach
             attachments.contentFor(attachment)?.let { contents[attachment.id] = it }
         }
-        return TurnAssembler.assemble(systemPrompt.render(agent, tools.promptNotes(toolSettings), if (activeGate.privateContextAllowed()) memories.instant() else emptyList()), history, contents, continuing)
+        return TurnAssembler.assemble(systemPrompt.render(agent, tools.promptNotes(toolSettings, allowVisionTools), if (activeGate.privateContextAllowed()) memories.instant() else emptyList()), history, contents, continuing, allowVisionInput = allowVisionTools)
     }
 
     private suspend fun resolveModel(chatId: String, current: AppSettings): ResolvedModel? {
@@ -357,8 +398,67 @@ class ConversationRunner(
     private companion object {
         const val TITLE_MAX_CHARS = 48
         const val NO_MODEL_SELECTED = "No model selected. Add a provider in settings."
+        const val UNCONFIRMED_TOGGLE_REPLY = "A switch tap was sent, but its effect could not be confirmed. I stopped without trying another tap. Please check the switch before deciding whether to try again."
         const val LOCKED_REFUSAL = "The phone is locked and the user did not confirm it, so this tool did not run. Do not retry it; tell the user to unlock the phone or confirm when asked, then try again."
         val WHITESPACE = Regex("""\s+""")
+    }
+}
+
+internal fun sanitizeVisionOutcome(outcome: ToolOutcome, allowVisionInput: Boolean): ToolOutcome {
+    if (allowVisionInput || outcome.attachments.none { it.isImage && it.forModel }) return outcome
+    val adjusted = outcome.attachments.map { if (it.isImage && it.forModel) it.copy(forModel = false) else it }
+    val note = if (outcome.content.isBlank()) ConversationRunnerText.VISION_OMITTED else "${outcome.content}\n\n${ConversationRunnerText.VISION_OMITTED}"
+    return outcome.copy(content = note, attachments = adjusted)
+}
+
+private object ConversationRunnerText {
+    const val VISION_OMITTED = "[Image attachment omitted from model input because the selected model does not accept images.]"
+}
+
+internal suspend fun dispatchToolCalls(
+    calls: List<ToolCall>,
+    isParallelSafe: (String) -> Boolean,
+    isPreApproved: (ToolCall) -> Boolean,
+    approve: suspend (ToolCall) -> Boolean,
+    shouldSkip: () -> Boolean = { false },
+    onRunning: (Set<String>) -> Unit,
+    execute: suspend (ToolCall) -> ToolOutcome,
+    onResult: suspend (ToolCall, ToolOutcome) -> Unit,
+) {
+    var index = 0
+    while (index < calls.size) {
+        val first = calls[index]
+        if (shouldSkip()) {
+            onResult(first, ToolOutcome.error("Skipped because a switch tap in this reply was dispatched but its result could not be confirmed; no further tools ran."))
+            index++
+            continue
+        }
+        if (isParallelSafe(first.name) && isPreApproved(first)) {
+            var end = index + 1
+            while (end < calls.size && isParallelSafe(calls[end].name) && isPreApproved(calls[end])) {
+                end++
+            }
+            val batch = calls.subList(index, end)
+            if (batch.size > 1) {
+                onRunning(batch.mapTo(linkedSetOf()) { it.id })
+                coroutineScope {
+                    val pending = batch.map { call -> async { execute(call) } }
+                    for (i in batch.indices) {
+                        onResult(batch[i], pending[i].await())
+                    }
+                }
+                index = end
+                continue
+            }
+        }
+        val outcome = if (approve(first)) {
+            onRunning(setOf(first.id))
+            execute(first)
+        } else {
+            ToolOutcome.denied()
+        }
+        onResult(first, outcome)
+        index++
     }
 }
 

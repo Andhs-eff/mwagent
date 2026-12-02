@@ -24,6 +24,8 @@ import java.util.Date
 import java.util.Locale
 
 class ListChatsTool(private val chats: ChatRepository) : ContextualTool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Lists the user's other chats in this app, newest first, with id, title, last activity and a preview of the last message. " +
@@ -59,6 +61,8 @@ class ListChatsTool(private val chats: ChatRepository) : ContextualTool {
 }
 
 class ReadChatTool(private val chats: ChatRepository) : ContextualTool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Reads messages from another chat by its id from ${ListChatsTool.NAME} or ${SearchMessagesTool.NAME}. " +
@@ -135,6 +139,8 @@ private const val DATE_PATTERN = "yyyy-MM-dd HH:mm"
 private val WHITESPACE = Regex("""\s+""")
 
 class SearchMessagesTool(private val chats: ChatRepository) : ContextualTool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Searches the text of every message in the user's chats, newest first. Each hit gives the chat id, the message id, " +

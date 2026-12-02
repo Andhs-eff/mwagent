@@ -40,6 +40,29 @@ class ScreenChangesTest {
     }
 
     @Test
+    fun `enabled state changes are reported without removing the control`() {
+        val enabled = testElement(1, "Connect", role = "Button")
+        val disabled = enabled.copy(enabled = false)
+
+        val turnedOff = ScreenChanges.between(listOf(enabled), listOf(disabled))
+        assertEquals(listOf(disabled), turnedOff.changed)
+        assertTrue(turnedOff.added.isEmpty() && turnedOff.removed.isEmpty())
+        assertEquals("~ [1] Button \"Connect\" (tap, disabled) @540,140", turnedOff.describe())
+
+        val turnedOn = ScreenChanges.between(listOf(disabled), listOf(enabled))
+        assertEquals(listOf(enabled), turnedOn.changed)
+        assertFalse(turnedOn.describe().contains("disabled"))
+    }
+
+    @Test
+    fun `keyboard occlusion alone is not an enabled state change`() {
+        val uncovered = testElement(1, "Connect", role = "Button")
+        val covered = uncovered.copy(occludedByIme = true)
+
+        assertTrue(ScreenChanges.between(listOf(uncovered), listOf(covered)).isEmpty)
+    }
+
+    @Test
     fun `duplicates are counted not collapsed`() {
         val before = listOf(testElement(1, "Row"), testElement(2, "Row"))
         val after = listOf(testElement(1, "Row"))

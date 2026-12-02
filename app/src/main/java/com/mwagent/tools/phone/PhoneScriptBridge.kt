@@ -32,9 +32,11 @@ class PhoneScriptBridge(
     private val phone: ScriptPhone,
     private val chatId: String,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val onUnconfirmedToggle: (() -> Unit)? = null,
 ) : ScriptBridge {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val turn = Mutex()
+    private var unconfirmedToggle = false
     private val replies = ConcurrentHashMap<Int, String>()
     private val handles = AtomicInteger()
 
@@ -74,7 +76,12 @@ class PhoneScriptBridge(
     }
 
     private suspend fun act(arguments: JsonObject): String {
+        if (unconfirmedToggle) return failure("A switch tap was not confirmed; no more phone actions in this script")
         val report = phone.run(PhoneRequestParser.parse(arguments)) ?: return failure(PhoneControl.NOT_CONNECTED)
+        if (report.hasUnconfirmedToggle) {
+            unconfirmedToggle = true
+            onUnconfirmedToggle?.invoke()
+        }
         return buildJsonObject {
             put("ok", !report.failed)
             put("text", report.render())

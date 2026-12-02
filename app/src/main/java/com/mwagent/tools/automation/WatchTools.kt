@@ -88,6 +88,8 @@ class AddWatchTool(
 }
 
 class ListWatchesTool(private val watches: WatchRepository) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Lists active watches with their ids, sources and instructions.",

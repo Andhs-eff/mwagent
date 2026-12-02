@@ -56,6 +56,8 @@ class CheckSubagentTool(private val subagents: () -> Subagents) : Tool {
 
     override val timeoutMs: Long = (MAX_WAIT_S + 15) * MS_PER_SECOND
 
+    override val parallelSafe = true
+
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
         val id = arguments.requireString("id")
         val wait = (arguments.optionalInt("wait_seconds") ?: 0).coerceIn(0, MAX_WAIT_S) * MS_PER_SECOND

@@ -51,7 +51,7 @@ class RunPythonTool(
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome {
         val code = arguments.requireString(CODE)
         val timeoutSeconds = (arguments.optionalInt("timeout_seconds")?.toLong() ?: DEFAULT_TIMEOUT_S).coerceIn(1, MAX_TIMEOUT_S)
-        val bridge = if (settings.phoneUse.pythonControl) PhoneScriptBridge(phone, context.chatId) else null
+        val bridge = if (settings.phoneUse.pythonControl) PhoneScriptBridge(phone, context.chatId, onUnconfirmedToggle = context.onUnconfirmedToggle) else null
         telegram?.prepareScripts()
         val result = python.run(code, workspace, timeoutSeconds, bridge)
         val output = result.output.ifBlank { "(the script finished and printed nothing, or printed only empty values)" }.let {

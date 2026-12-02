@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
 import android.provider.Settings
 import com.mwagent.R
 import com.mwagent.assistant.AssistantPresence
@@ -12,15 +13,17 @@ import com.mwagent.system.shell.Shell
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
 class FrontScreen(val packageName: String?, val text: String)
 
 class PhoneControl(private val context: Context, private val assistant: AssistantPresence, shell: suspend () -> Shell?) : ScriptPhone {
     private val service = MutableStateFlow<AccessibilityService?>(null)
+    private val lastUiEventMs = AtomicLong(0L)
     private val screenshots = PhoneScreenshots()
     private val reader = ScreenReader(context, assistant)
     val session = PhoneUseSession()
-    private val executor = PhoneExecutor(context, session, assistant, reader, PhoneGestures(), InputInjector(shell))
+    private val executor = PhoneExecutor(context, session, assistant, reader, PhoneGestures(), InputInjector(shell), lastUiEventMs::get)
 
     val connected: StateFlow<AccessibilityService?> = service.asStateFlow()
 
@@ -30,6 +33,10 @@ class PhoneControl(private val context: Context, private val assistant: Assistan
 
     fun detach(disconnected: AccessibilityService) {
         service.compareAndSet(disconnected, null)
+    }
+
+    internal fun noteUiEvent() {
+        lastUiEventMs.set(SystemClock.elapsedRealtime())
     }
 
     fun isEnabledInSettings(): Boolean {
@@ -42,7 +49,7 @@ class PhoneControl(private val context: Context, private val assistant: Assistan
 
     fun describeFrontScreen(maxChars: Int): FrontScreen? {
         val active = service.value ?: return null
-        val snapshot = reader.snapshot(active)
+        val snapshot = reader.snapshot(active, updateLast = false)
         if (snapshot.packageName == context.packageName) return null
         return FrontScreen(snapshot.packageName, snapshot.describe().linesWithin(maxChars))
     }
@@ -67,17 +74,21 @@ class PhoneControl(private val context: Context, private val assistant: Assistan
     suspend fun screenshot(region: ScreenRegion, marks: Boolean, say: String? = null): ScreenshotResult {
         val active = service.value ?: return ScreenshotResult.Failed(NOT_CONNECTED)
         session.say(say ?: context.getString(R.string.phone_use_screenshot))
-        val numbered = if (marks) reader.snapshot(active).elements else emptyList()
+        val numberedSnapshot = if (marks) {
+            if (region is ScreenRegion.Element) reader.last else reader.snapshot(active, updateLast = false)
+        } else null
         val area = when (region) {
             ScreenRegion.Full -> null
             is ScreenRegion.Area -> Rect(region.x, region.y, region.x + region.width, region.y + region.height)
             is ScreenRegion.Element -> {
-                val element = reader.last?.elements?.getOrNull(region.number - 1)
+                val element = (numberedSnapshot ?: reader.last)?.elements?.getOrNull(region.number - 1)
                     ?: return ScreenshotResult.Failed("No element [${region.number}] on the last screen, read it again with phone_screen")
                 element.bounds.toRect().apply { inset(-ELEMENT_CROP_PADDING_PX, -ELEMENT_CROP_PADDING_PX) }
             }
         }
-        return session.withOverlayHidden { screenshots.capture(active, area, numbered) }
+        val result = session.withOverlayHidden { screenshots.capture(active, area, numberedSnapshot?.elements.orEmpty()) }
+        if (result is ScreenshotResult.Captured && region !is ScreenRegion.Element && numberedSnapshot != null) reader.remember(numberedSnapshot)
+        return result
     }
 
     override suspend fun run(request: PhoneRequest): PhoneReport? {

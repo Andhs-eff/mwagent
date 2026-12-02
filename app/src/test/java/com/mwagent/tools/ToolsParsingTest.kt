@@ -57,6 +57,27 @@ class ToolsParsingTest {
     }
 
     @Test
+    fun `vision-only tools cannot be called by a text-only model even when named explicitly`() = runTest {
+        var executed = false
+        val imageTool = object : Tool {
+            override val visionOnly = true
+            override val spec = ToolSpec("image_tool", "", objectSchema(emptyList()) {})
+            override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+                executed = true
+                return ToolOutcome("image")
+            }
+        }
+        val registry = ToolRegistry(listOf(imageTool))
+        val settings = ToolSettings()
+
+        assertTrue(registry.specs(settings, allowVisionTools = false).isEmpty())
+        assertTrue(registry.run(ToolCall("1", "image_tool", "{}"), settings, ToolContext("chat", supportsVision = false)).isError)
+        assertFalse(executed)
+        assertEquals("image", registry.run(ToolCall("2", "image_tool", "{}"), settings, ToolContext("chat", supportsVision = true)).content)
+        assertTrue(executed)
+    }
+
+    @Test
     fun `registry reports unknown, disabled and malformed calls as errors instead of throwing`() = runTest {
         val echo = object : Tool {
             override val spec = ToolSpec("echo", "", objectSchema(emptyList()) {})

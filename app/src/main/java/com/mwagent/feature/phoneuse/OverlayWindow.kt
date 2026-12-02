@@ -28,13 +28,22 @@ class OverlayWindow(
     private var host: Host? = null
 
     val isShown: Boolean get() = host != null
+    val isVisible: Boolean get() = host?.view?.let { it.isAttachedToWindow && it.visibility == View.VISIBLE } == true
+    val isTouchable: Boolean get() = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
 
     fun show() {
         if (host != null) return
         val created = Host(context, content)
-        host = created
-        windowManager.addView(created.view, params)
-        created.resume()
+        try {
+            windowManager.addView(created.view, params)
+            host = created
+            created.resume()
+        } catch (error: Exception) {
+            host = null
+            if (created.view.isAttachedToWindow) windowManager.removeViewImmediate(created.view)
+            created.destroy()
+            throw error
+        }
     }
 
     fun hide() {

@@ -74,6 +74,7 @@ sealed interface PhoneAction {
     data class Drag(val path: List<ScreenPoint>, val durationMs: Long?) : PhoneAction
     data class Press(val key: GlobalKey) : PhoneAction
     data class OpenApp(val name: String) : PhoneAction
+    data class OpenSetting(val setting: SystemSetting, val app: String? = null) : PhoneAction
     data class Wait(val millis: Long) : PhoneAction
     data class WaitFor(val condition: WaitCondition, val timeoutMs: Long) : PhoneAction
 }
@@ -101,15 +102,17 @@ data class PhoneRequest(
 sealed interface ActionResult {
     data class Done(val note: String) : ActionResult
     data class Failed(val reason: String) : ActionResult
+    data class UnconfirmedToggle(val reason: String) : ActionResult
 }
 
 data class StepReport(val title: String, val result: ActionResult) {
-    val failed: Boolean get() = result is ActionResult.Failed
+    val failed: Boolean get() = result is ActionResult.Failed || result is ActionResult.UnconfirmedToggle
 
     val text: String
         get() = when (result) {
             is ActionResult.Done -> result.note
             is ActionResult.Failed -> "failed: ${result.reason}"
+            is ActionResult.UnconfirmedToggle -> "failed: ${result.reason}"
         }
 }
 
@@ -122,6 +125,7 @@ data class PhoneReport(
     val sparseScreen: Boolean = false,
 ) {
     val failed: Boolean get() = steps.any { it.failed }
+    val hasUnconfirmedToggle: Boolean get() = steps.any { it.result is ActionResult.UnconfirmedToggle }
 
     fun render(): String = buildString {
         if (steps.size == 1) {
@@ -147,6 +151,7 @@ fun PhoneAction.title(): String = when (this) {
     is PhoneAction.Drag -> "drag ${path.size} points"
     is PhoneAction.Press -> "press ${key.key}"
     is PhoneAction.OpenApp -> "open_app $name"
+    is PhoneAction.OpenSetting -> if (app == null) "open_setting ${setting.key}" else "open_setting ${setting.key} ($app)"
     is PhoneAction.Wait -> "wait $millis ms"
     is PhoneAction.WaitFor -> "wait_for ${condition::class.simpleName}"
 }

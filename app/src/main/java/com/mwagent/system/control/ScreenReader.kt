@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Point
+import android.graphics.Rect
 import android.os.Build
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -45,18 +46,30 @@ internal class ScreenReader(private val context: Context, private val assistant:
         return fallback
     }
 
+    fun imeBounds(service: AccessibilityService): ScreenBox? {
+        val window = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return null
+        val rect = Rect().also(window::getBoundsInScreen)
+        return rect.takeUnless { it.isEmpty }?.let(ScreenBox::of)
+    }
+
     fun state(service: AccessibilityService): String? {
         val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        val keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        val keyboard = imeBounds(service) != null
         val notes = listOfNotNull(LOCKED_NOTE.takeIf { locked }, KEYBOARD_NOTE.takeIf { keyboard })
         return notes.takeIf { it.isNotEmpty() }?.joinToString(" ", prefix = "State: ")
     }
 
     fun isOwnAppInFront(service: AccessibilityService): Boolean = frontRoot(service)?.packageName == context.packageName
 
-    fun snapshot(service: AccessibilityService): ScreenSnapshot {
+    fun snapshot(service: AccessibilityService, updateLast: Boolean = true, find: ElementSelector? = null): ScreenSnapshot {
         val size = screenSize(service)
-        return ScreenTree.capture(frontRoot(service), size.x, size.y, cutouts(service)).also { last = it }
+        return ScreenTree.capture(frontRoot(service), size.x, size.y, cutouts(service), imeBounds(service), find).also {
+            if (updateLast) last = it
+        }
+    }
+
+    fun remember(snapshot: ScreenSnapshot) {
+        last = snapshot
     }
 
     fun probe(service: AccessibilityService): ScreenProbe {

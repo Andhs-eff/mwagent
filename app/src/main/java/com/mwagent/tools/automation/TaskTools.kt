@@ -94,6 +94,8 @@ class ScheduleTaskTool(private val tasks: TaskRepository, private val clock: Rem
 }
 
 class ListTasksTool(private val tasks: TaskRepository, private val clock: ReminderClock = ReminderClock()) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Lists scheduled tasks with their ids, next run and repeat, soonest first.",

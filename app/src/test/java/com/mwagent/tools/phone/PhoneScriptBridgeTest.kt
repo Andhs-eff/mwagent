@@ -109,6 +109,31 @@ class PhoneScriptBridgeTest {
     }
 
     @Test
+    fun `unconfirmed toggle blocks further script actions and signals the reply`() {
+        var notified = 0
+        val guarded = PhoneScriptBridge(phone, "chat-1", onUnconfirmedToggle = { notified++ })
+        fun act(): JsonObject {
+            val handle = guarded.begin("act", """{"action":"tap","element":3}""")
+            val deadline = System.nanoTime() + TIMEOUT_NANOS
+            while (System.nanoTime() < deadline) {
+                guarded.poll(handle)?.let { return Json.parseToJsonElement(it).jsonObject }
+                Thread.sleep(POLL_MS)
+            }
+            error("No script action reply")
+        }
+        phone.report = PhoneReport(listOf(StepReport("tap [3]", ActionResult.UnconfirmedToggle("Switch state did not change"))), false, null, null)
+
+        val first = act()
+        val second = act()
+
+        assertFalse(first.getValue("ok").jsonPrimitive.boolean)
+        assertFalse(second.getValue("ok").jsonPrimitive.boolean)
+        assertEquals(1, notified)
+        assertEquals(1, phone.requests.size)
+        guarded.abort()
+    }
+
+    @Test
     fun `an observed screen travels along`() {
         phone.report = PhoneReport(listOf(StepReport("press", ActionResult.Done("Pressed back"))), null, "App: x", null)
 

@@ -10,15 +10,16 @@ object ScreenText {
         hidden: Int,
         detailed: Boolean = false,
         find: ElementSelector? = null,
+        totalElements: Int = elements.size + hidden,
     ): String = buildString {
         append("App: ${packageName ?: "unknown"}, screen ${screenWidth}x$screenHeight")
         if (cutouts.isNotEmpty()) append(", cutouts ").append(cutouts.joinToString(" ") { "${it.left},${it.top}-${it.right},${it.bottom}" })
         appendLine()
         val shown = if (find == null || find.isBlank) elements else ElementPicker.filter(find, elements)
         if (find != null && !find.isBlank) {
-            appendLine("Found ${shown.size} of ${elements.size + hidden} elements for ${find.describe()}:")
+            appendLine("Found ${shown.size} of $totalElements elements for ${find.describe()}:")
         }
-        if (elements.isEmpty()) {
+        if (elements.isEmpty() && find == null) {
             append("No readable elements, the app may hide its content. Use coordinates or global actions.")
             return@buildString
         }
@@ -38,6 +39,8 @@ object ScreenText {
             "scroll ${element.scrollMoves}".trim().takeIf { element.scrollable },
             element.checked?.let { if (it) "checked" else "unchecked" },
             "focused".takeIf { element.focused },
+            "disabled".takeIf { !element.enabled },
+            "behind keyboard".takeIf { element.occludedByIme },
             "partly visible".takeIf { element.partial },
         )
         if (traits.isNotEmpty()) append(" (").append(traits.joinToString()).append(')')

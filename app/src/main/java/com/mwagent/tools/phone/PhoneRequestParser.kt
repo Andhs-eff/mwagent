@@ -10,6 +10,7 @@ import com.mwagent.system.control.PhoneStep
 import com.mwagent.system.control.ScreenPoint
 import com.mwagent.system.control.SwipeDirection
 import com.mwagent.system.control.SwipeSpec
+import com.mwagent.system.control.SystemSetting
 import com.mwagent.system.control.Target
 import com.mwagent.system.control.WaitCondition
 import com.mwagent.system.control.Waiter
@@ -24,7 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
 object PhoneRequestParser {
-    const val ACTIONS = "tap, long_press, double_tap, tap_at, type, scroll, scroll_to, swipe, drag, press, open_app, wait, wait_for"
+    const val ACTIONS = "tap, long_press, double_tap, tap_at, type, scroll, scroll_to, swipe, drag, press, open_app, open_setting, wait, wait_for"
     val ACTION_NAMES: List<String> = ACTIONS.split(", ")
     const val MAX_STEPS = 10
     const val MAX_PATH_POINTS = 16
@@ -77,9 +78,24 @@ object PhoneRequestParser {
         "drag" -> PhoneAction.Drag(path(arguments), duration(arguments))
         "press" -> PhoneAction.Press(GlobalKey.of(arguments.optionalString("key")) ?: missing("key"))
         "open_app" -> PhoneAction.OpenApp(arguments.requireString("app"))
+        "open_setting" -> openSetting(arguments)
         "wait" -> PhoneAction.Wait((arguments.optionalInt("ms") ?: DEFAULT_WAIT_MS).coerceIn(MIN_WAIT_MS, MAX_WAIT_MS).toLong())
         "wait_for" -> waitFor(arguments)
         else -> throw ToolArgumentException("Unknown action '$name', use one of $ACTIONS")
+    }
+
+    private fun openSetting(arguments: JsonObject): PhoneAction.OpenSetting {
+        val raw = arguments.optionalString("setting") ?: missing("setting")
+        val setting = SystemSetting.of(raw)
+            ?: throw ToolArgumentException("Unknown setting '$raw', use one of ${SystemSetting.entries.joinToString(", ") { it.key }}")
+        val app = arguments.optionalString("app")?.trim()?.takeIf { it.isNotEmpty() }
+        if (setting.requiresApp && app == null) {
+            throw ToolArgumentException("open_setting with '${setting.key}' needs 'app' (app name or package)")
+        }
+        if (app != null && !setting.acceptsApp) {
+            throw ToolArgumentException("open_setting with '${setting.key}' does not accept 'app'")
+        }
+        return PhoneAction.OpenSetting(setting, app)
     }
 
     private fun waitFor(arguments: JsonObject): PhoneAction {

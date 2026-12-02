@@ -20,6 +20,8 @@ class ReadNotificationsTool(
     private val allowed: () -> Boolean,
     private val clock: ReminderClock = ReminderClock(),
 ) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Reads notifications the phone received from other apps, newest first: messengers, SMS, mail, banks, " +

@@ -47,6 +47,28 @@ class ScreenTextTest {
     }
 
     @Test
+    fun `disabled and keyboard-covered controls expose both traits without hiding action hints`() {
+        val covered = testElement(6, "Send", role = "Button", box = ScreenBox(10, 400, 110, 480))
+            .copy(enabled = false, occludedByIme = true)
+
+        assertEquals(
+            "[6] Button \"Send\" (tap, disabled, behind keyboard) @60,440",
+            ScreenText.line(covered, detailed = false),
+        )
+        assertTrue(ScreenText.line(covered, detailed = true).contains("bounds=[10,400][110,480] class=android.widget.Button"))
+    }
+
+    @Test
+    fun `enabled controls and uncovered controls omit their negative traits`() {
+        val available = testElement(5, "Send")
+        val line = ScreenText.line(available, detailed = false)
+
+        assertFalse(line.contains("disabled"))
+        assertFalse(line.contains("behind keyboard"))
+        assertTrue(line.contains("(tap)"))
+    }
+
+    @Test
     fun `hidden elements are announced`() {
         assertTrue(describe(hidden = 12).contains("+12 more elements are not shown"))
         assertFalse(describe(hidden = 0).contains("more elements"))

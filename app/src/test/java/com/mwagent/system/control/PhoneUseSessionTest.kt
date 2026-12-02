@@ -1,9 +1,13 @@
 package com.mwagent.system.control
 
+import com.mwagent.data.settings.CursorSpeed
+import com.mwagent.data.settings.TouchGuard
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -86,6 +90,59 @@ class PhoneUseSessionTest {
     }
 
     @Test
+    fun `fast and instant clicks wait until touch pass through is applied before acting`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.INSTANT, touchGuard = TouchGuard.OBSERVE)
+        val passing = backgroundScope.launch {
+            session.gestures.collect { state ->
+                if (state.areas.isNotEmpty()) {
+                    delay(75)
+                    session.touchPassApplied(state.revision)
+                }
+            }
+        }
+        var actedAt = -1L
+
+        session.click(10, 20, "Tapping") { actedAt = currentTime }
+
+        assertEquals(75L, actedAt)
+        assertFalse(session.touchesPassing)
+        passing.cancel()
+    }
+
+    @Test
+    fun `gesture is not sent if the overlay never confirms pass through`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.INSTANT)
+        var acted = false
+
+        val failure = runCatching { session.click(10, 20, "Tapping") { acted = true } }.exceptionOrNull()
+
+        assertTrue(failure is TouchPassUnavailableException)
+        assertFalse(acted)
+        assertEquals(900L, currentTime)
+        assertFalse(session.touchesPassing)
+    }
+
+    @Test
+    fun `an old touch pass acknowledgement cannot release a new gesture`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.INSTANT)
+        val oldRevision = session.gestures.value.revision
+        session.touchPassApplied(oldRevision)
+        var acted = false
+        val work = backgroundScope.launch {
+            runCatching { session.click(10, 20, null) { acted = true } }
+        }
+        yield()
+        session.touchPassApplied(oldRevision)
+        work.join()
+
+        assertFalse(acted)
+        assertFalse(session.touchesPassing)
+    }
+
+    @Test
     fun `the overlay is hidden around a capture only when it is on screen`() = runBlocking {
         session.withOverlayHidden { assertFalse(session.isOverlayHidden.first()) }
         session.setOnScreen(true)
@@ -106,7 +163,7 @@ class PhoneUseSessionTest {
 
         val result = session.click(30, 40, "Tapping") {
             pressedDuring = session.cursor.value.pressed
-            areaDuring = session.gestures.value
+            areaDuring = session.gestures.value.areas
             "tapped"
         }
 
@@ -114,7 +171,7 @@ class PhoneUseSessionTest {
         assertTrue(pressedDuring)
         assertEquals(listOf(TouchArea(30, 40, 30, 40)), areaDuring)
         assertFalse(session.cursor.value.pressed)
-        assertTrue(session.gestures.value.isEmpty())
+        assertTrue(session.gestures.value.areas.isEmpty())
     }
 
     @Test
@@ -122,11 +179,12 @@ class PhoneUseSessionTest {
         runCatching { session.click(1, 2, null) { error("gesture failed") } }
 
         assertFalse(session.cursor.value.pressed)
-        assertTrue(session.gestures.value.isEmpty())
+        assertTrue(session.gestures.value.areas.isEmpty())
     }
 
     @Test
-    fun `a click waits for the cursor to arrive and the press to settle before acting`() = runTest {
+    fun `a smooth click waits for the cursor to arrive and the press to settle before acting`() = runTest {
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.SMOOTH)
         session.setOnScreen(true)
         fakeOverlay(travelMs = 300, pressMs = 120)
         var actedAt = -1L
@@ -138,8 +196,10 @@ class PhoneUseSessionTest {
     }
 
     @Test
-    fun `a click does not wait for ever for an overlay that never answers`() = runTest {
+    fun `a smooth click tolerates missing animation acknowledgements when touch pass through is confirmed`() = runTest {
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.SMOOTH)
         session.setOnScreen(true)
+        backgroundScope.launch { session.gestures.collect { state -> session.touchPassApplied(state.revision) } }
         var actedAt = -1L
 
         session.click(10, 20, "Tapping") { actedAt = currentTime }
@@ -148,7 +208,101 @@ class PhoneUseSessionTest {
     }
 
     @Test
+    fun `observe fast click starts at arrival without waiting for the press animation`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.FAST, touchGuard = TouchGuard.OBSERVE)
+        fakeOverlay(travelMs = 80, pressMs = 120)
+        var actedAt = -1L
+
+        session.click(10, 20, "Tapping") { actedAt = currentTime }
+
+        assertEquals(80L, actedAt)
+        assertFalse(session.cursor.value.pressed)
+    }
+
+    @Test
+    fun `block fast tap keeps quick arrival but waits for the press animation`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.FAST, touchGuard = TouchGuard.BLOCK)
+        fakeOverlay(travelMs = 80, pressMs = 120)
+        var actedAt = -1L
+
+        session.click(10, 20, "Tapping") { actedAt = currentTime }
+
+        assertEquals(200L, actedAt)
+    }
+
+    @Test
+    fun `block instant tap still jumps but waits for the press animation`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.INSTANT, touchGuard = TouchGuard.BLOCK)
+        fakeOverlay(travelMs = 80, pressMs = 120)
+        var actedAt = -1L
+
+        session.click(10, 20, "Tapping") { actedAt = currentTime }
+
+        assertEquals(120L, actedAt)
+        assertEquals(0, session.cursor.value.travelMs)
+    }
+
+    @Test
+    fun `block fast tap limits the press wait when the animation does not answer`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.FAST, touchGuard = TouchGuard.BLOCK)
+        backgroundScope.launch { session.gestures.collect { state -> session.touchPassApplied(state.revision) } }
+        var actedAt = -1L
+
+        session.click(10, 20, "Tapping") { actedAt = currentTime }
+
+        assertEquals(750L, actedAt)
+    }
+
+    @Test
+    fun `block fast drag does not wait for the press animation`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.FAST, touchGuard = TouchGuard.BLOCK)
+        fakeOverlay(travelMs = 80, pressMs = 120)
+        var actedAt = -1L
+
+        session.dragging(10, 20, 40, 60, 320, "Dragging") { actedAt = currentTime }
+
+        assertEquals(80L, actedAt)
+    }
+
+    @Test
+    fun `observe fast aiming times out sooner and does not wait for the press animation`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.FAST, touchGuard = TouchGuard.OBSERVE)
+        backgroundScope.launch { session.gestures.collect { state -> session.touchPassApplied(state.revision) } }
+        var actedAt = -1L
+
+        session.click(10, 20, "Tapping") { actedAt = currentTime }
+
+        assertEquals(350L, actedAt)
+        assertEquals(350L, currentTime)
+        assertNull(session.cursor.value.travelMs)
+        assertFalse(session.cursor.value.pressed)
+    }
+
+    @Test
+    fun `observe instant aiming returns without a cursor acknowledgement and skips travel`() = runTest {
+        session.setOnScreen(true)
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.INSTANT, touchGuard = TouchGuard.OBSERVE)
+        backgroundScope.launch { session.gestures.collect { state -> session.touchPassApplied(state.revision) } }
+        var actedAt = -1L
+
+        session.click(10, 20, "Tapping") { actedAt = currentTime }
+
+        assertEquals(0L, actedAt)
+        assertEquals(0L, currentTime)
+        assertEquals(0, session.cursor.value.travelMs)
+        assertEquals(10f, session.cursor.value.x)
+        assertFalse(session.cursor.value.pressed)
+    }
+
+    @Test
     fun `an acknowledgement for an older aim does not release a newer one`() = runTest {
+        session.settings.value = session.settings.value.copy(cursorSpeed = CursorSpeed.SMOOTH)
         session.setOnScreen(true)
         backgroundScope.launch {
             delay(100)
@@ -203,6 +357,9 @@ class PhoneUseSessionTest {
     }
 
     private fun TestScope.fakeOverlay(travelMs: Long, pressMs: Long) {
+        backgroundScope.launch {
+            session.gestures.collect { state -> session.touchPassApplied(state.revision) }
+        }
         backgroundScope.launch {
             var lastAim = 0
             var lastPress = 0

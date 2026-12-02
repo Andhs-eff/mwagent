@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.util.Log
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -56,6 +58,7 @@ import com.mwagent.ui.avatar.LocalAgentLook
 import com.mwagent.ui.haptics.Haptics
 import com.mwagent.ui.haptics.LocalHaptics
 import com.mwagent.ui.theme.AssistantTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -93,7 +96,23 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
             }
         }
         scope.launch { session.settings.collect { settings -> shell?.apply(settings) } }
-        scope.launch { session.gestures.collect { areas -> shell?.passTouches(areas) } }
+        scope.launch {
+            session.gestures.collect { state ->
+                val active = shell ?: return@collect
+                try {
+                    active.passTouches(state.areas)
+                    if (state.areas.isNotEmpty()) {
+                        awaitTouchPassFrame()
+                        if (shell !== active || !active.canPassTouches || session.gestures.value.revision != state.revision) return@collect
+                    }
+                    session.touchPassApplied(state.revision)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(OVERLAY_LOG_TAG, "Could not apply touch pass-through; the gesture will not be sent", e)
+                }
+            }
+        }
         scope.launch { session.isOverlayHidden.collect { hidden -> shell?.hide(hidden) } }
         scope.launch {
             session.cursor.map { if (it.pressed) it.pressToken else 0 }.distinctUntilChanged().filter { it > 0 }.collect {
@@ -101,6 +120,15 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
                 container.phoneSounds.play(settings.tapSound, settings.soundVolume)
                 haptics.value.tap()
             }
+        }
+    }
+
+    private suspend fun awaitTouchPassFrame() {
+        val choreographer = Choreographer.getInstance()
+        awaitFrames(TOUCH_PASS_FRAMES) { callback ->
+            val frame = Choreographer.FrameCallback { callback() }
+            choreographer.postFrameCallback(frame)
+            ({ choreographer.removeFrameCallback(frame) })
         }
     }
 
@@ -221,6 +249,11 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
             }
         }
 
+        val canPassTouches: Boolean
+            get() = cursorWindow.isVisible && panelWindow.isVisible && !modalWindow.isShown &&
+                (!ShieldPolicy.show(settings.touchGuard) || shieldWindow.isShown) &&
+                (!shieldWindow.isShown || !shieldWindow.isTouchable)
+
         fun show() {
             cursorWindow.show()
             if (settings.touchGuard == TouchGuard.BLOCK) shieldWindow.show()
@@ -242,7 +275,7 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
             refreshFrame()
             cursorWindow.update { applyCursor(this) }
             panelWindow.update { applyPanel(this) }
-            val blocking = next.touchGuard == TouchGuard.BLOCK
+            val blocking = ShieldPolicy.show(next.touchGuard)
             if (blocking != shieldWindow.isShown) {
                 panelWindow.hide()
                 if (blocking) shieldWindow.show() else shieldWindow.hide()
@@ -258,7 +291,7 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
             panelWindow.update { applyPanel(this) }
         }
 
-        private fun refreshShield() = shieldWindow.setTouchable(!passing && !helping)
+        private fun refreshShield() = shieldWindow.setTouchable(ShieldPolicy.touchable(passing, helping))
 
         fun passTouches(areas: List<TouchArea>) {
             passing = areas.isNotEmpty()
@@ -488,6 +521,8 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
     }
 
     private companion object {
+        const val OVERLAY_LOG_TAG = "PhoneUseOverlay"
+        const val TOUCH_PASS_FRAMES = 2
         const val DIM_BRIGHTNESS = 0.01f
         const val DIM_SCRIM_ALPHA = 0.55f
         const val PANEL_BOTTOM_MARGIN_PX = 24

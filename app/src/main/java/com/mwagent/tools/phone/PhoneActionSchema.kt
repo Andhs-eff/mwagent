@@ -4,6 +4,7 @@ import com.mwagent.system.control.GlobalKey
 import com.mwagent.system.control.Observe
 import com.mwagent.system.control.PhoneSay
 import com.mwagent.system.control.SwipeDirection
+import com.mwagent.system.control.SystemSetting
 import com.mwagent.system.control.Waiter
 import com.mwagent.tools.objectSchema
 import kotlinx.serialization.json.JsonObject
@@ -68,7 +69,12 @@ object PhoneActionSchema {
             SwipeDirection.entries.map { it.key },
         )
         enumProperty("key", note("System button for press"), GlobalKey.entries.map { it.key })
-        stringProperty("app", note("App name or package for open_app, or the app to wait for in wait_for with condition app"))
+        stringProperty("app", note("App name or package for open_app, per-app open_setting (like app_details or app_notifications), or the app to wait for in wait_for with condition app"))
+        enumProperty(
+            "setting",
+            note("System settings screen to jump straight to with open_setting instead of walking through Settings menus"),
+            SystemSetting.entries.map { it.key },
+        )
         integerProperty("ms", note("Pause length for wait"), PhoneRequestParser.MIN_WAIT_MS, PhoneRequestParser.MAX_WAIT_MS)
         integerProperty("max_swipes", note("Swipe budget for scroll_to, default ${PhoneRequestParser.DEFAULT_MAX_SWIPES}"), 1, PhoneRequestParser.MAX_SWIPES)
         enumProperty("condition", note("What wait_for waits for"), WAIT_CONDITIONS)

@@ -196,6 +196,9 @@ enum class AgentPlacement { BESIDE_CURSOR, ON_CURSOR, HIDDEN }
 enum class CursorShape { BIBATA_MODERN, BIBATA_ORIGINAL, ROUNDED }
 
 @Serializable
+enum class CursorSpeed { SMOOTH, FAST, INSTANT }
+
+@Serializable
 data class PhoneUseSettings(
     val overlay: Boolean = true,
     val startGlow: Boolean = true,
@@ -208,6 +211,7 @@ data class PhoneUseSettings(
     val panelHeight: Float = DEFAULT_PANEL_HEIGHT,
     val cursorSize: Float = DEFAULT_CURSOR_SIZE,
     val cursorShape: CursorShape = CursorShape.BIBATA_MODERN,
+    val cursorSpeed: CursorSpeed = CursorSpeed.SMOOTH,
     val cursorCaption: Boolean = true,
     val cursorTrail: Boolean = false,
     val agentPlacement: AgentPlacement = AgentPlacement.BESIDE_CURSOR,

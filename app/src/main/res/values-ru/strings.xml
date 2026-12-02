@@ -392,6 +392,7 @@
     <string name="approval_subtitle">Ассистент хочет это выполнить</string>
     <string name="approval_allow">Разрешить</string>
     <string name="approval_deny">Запретить</string>
+    <string name="approval_allow_turn">Разрешить на этот ответ</string>
     <string name="approval_allow_session">Всегда разрешать в этой сессии</string>
     <string name="tools_permission_ask">Спросить</string>
     <string name="tools_permission_auto">Авто</string>
@@ -818,6 +819,10 @@
     <string name="phone_use_dim_summary">Экономит заряд. Дополнительно накладывается тёмный слой на случай, если телефон проигнорирует запрос яркости</string>
     <string name="phone_use_section_cursor">Курсор</string>
     <string name="phone_use_cursor_size">Размер курсора</string>
+    <string name="phone_use_cursor_speed">Скорость курсора</string>
+    <string name="phone_use_speed_smooth">Плавно</string>
+    <string name="phone_use_speed_fast">Быстро</string>
+    <string name="phone_use_speed_instant">Мгновенно</string>
     <string name="phone_use_agent_placement">Агент рядом с курсором</string>
     <string name="phone_use_placement_beside">Сбоку</string>
     <string name="phone_use_placement_on">На нём</string>

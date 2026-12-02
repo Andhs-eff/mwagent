@@ -35,6 +35,8 @@ internal data class RatesResponse(
 class CurrencyTool(private val httpClients: HttpClientProvider) : Tool {
     private val json = Json { ignoreUnknownKeys = true }
 
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Current exchange rates for 160 currencies, updated daily, and conversion of an amount. " +

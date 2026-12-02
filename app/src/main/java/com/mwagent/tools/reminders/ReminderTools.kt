@@ -81,6 +81,8 @@ class SetReminderTool(private val reminders: ReminderRepository, private val clo
 }
 
 class ListRemindersTool(private val reminders: ReminderRepository, private val clock: ReminderClock = ReminderClock()) : Tool {
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Lists reminders that have not fired yet, with their ids, soonest first.",

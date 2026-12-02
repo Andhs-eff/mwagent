@@ -23,6 +23,8 @@ import okhttp3.Request
 class WeatherTool(private val httpClients: HttpClientProvider) : Tool {
     private val json = Json { ignoreUnknownKeys = true }
 
+    override val parallelSafe = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Current weather and daily forecast for a place.",

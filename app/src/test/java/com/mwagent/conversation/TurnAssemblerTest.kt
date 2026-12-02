@@ -142,6 +142,21 @@ class TurnAssemblerTest {
     }
 
     @Test
+    fun `image-only user turn remains meaningful for a text-only model`() {
+        val picture = Attachment("img", "example.jpg", "image/jpeg", 10)
+        val turns = TurnAssembler.assemble(
+            "sys",
+            listOf(row(MessageRole.USER, attachmentsJson = Attachment.encode(listOf(picture)))),
+            emptyMap(),
+            allowVisionInput = false,
+        )
+
+        assertEquals(2, turns.size)
+        assertEquals("Image \"example.jpg\" was attached but cannot be viewed by the selected model.", turns[1].content)
+        assertTrue(turns[1].imageUrls.isEmpty())
+    }
+
+    @Test
     fun `stored files are described by path instead of inlined`() {
         val turns = assemble(
             listOf(row(MessageRole.USER, "разбери", attachmentsJson = Attachment.encode(listOf(Attachment("pdf", "doc.pdf", "application/pdf", 2048))))),

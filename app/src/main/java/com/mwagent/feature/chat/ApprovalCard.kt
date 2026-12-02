@@ -83,11 +83,18 @@ fun ApprovalCard(call: ToolCallUi, onDecision: (ApprovalDecision) -> Unit, modif
                     modifier = Modifier.weight(1f),
                 ) { Text(stringResource(R.string.approval_allow)) }
             }
-            TextButton(
-                onClick = { onDecision(ApprovalDecision.ALLOW_FOR_SESSION) },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.approval_allow_session)) }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                TextButton(
+                    onClick = { onDecision(ApprovalDecision.ALLOW_FOR_TURN) },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.approval_allow_turn)) }
+                TextButton(
+                    onClick = { onDecision(ApprovalDecision.ALLOW_FOR_SESSION) },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.approval_allow_session)) }
+            }
         }
     }
 }

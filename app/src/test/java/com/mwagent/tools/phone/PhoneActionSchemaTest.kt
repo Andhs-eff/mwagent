@@ -2,7 +2,9 @@ package com.mwagent.tools.phone
 
 import com.mwagent.system.control.GlobalKey
 import com.mwagent.system.control.Observe
+import com.mwagent.system.control.PhoneAction
 import com.mwagent.system.control.SwipeDirection
+import com.mwagent.system.control.SystemSetting
 import com.mwagent.tools.ToolArgumentException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -63,6 +65,32 @@ class PhoneActionSchemaTest {
         assertEquals(SwipeDirection.entries.map { it.key }, properties.enumOf("direction"))
         assertEquals(PhoneActionSchema.ERROR_POLICIES, properties.enumOf("on_error"))
         assertEquals(PhoneActionSchema.WAIT_CONDITIONS, properties.enumOf("condition"))
+    }
+
+    @Test
+    fun `open_setting is advertised with every supported key in both action forms`() {
+        assertTrue("open_setting" in properties.enumOf("action"))
+        assertTrue("open_setting" in stepProperties.enumOf("action"))
+        val keys = SystemSetting.entries.map { it.key }
+        assertEquals(keys, properties.enumOf("setting"))
+        assertEquals(keys, stepProperties.enumOf("setting"))
+        assertEquals(keys.size, keys.distinct().size)
+        assertEquals("string", (properties.getValue("app").jsonObject.getValue("type") as JsonPrimitive).content)
+        assertEquals("string", (stepProperties.getValue("app").jsonObject.getValue("type") as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `each advertised setting parses with its app requirement`() {
+        SystemSetting.entries.forEach { setting ->
+            val request = buildJsonObject {
+                put("action", "open_setting")
+                put("setting", setting.key)
+                if (setting.requiresApp) put("app", "com.example.reader")
+            }
+            val action = PhoneRequestParser.parse(request).steps.single().action as PhoneAction.OpenSetting
+            assertEquals(setting, action.setting)
+            assertEquals(if (setting.requiresApp) "com.example.reader" else null, action.app)
+        }
     }
 
     @Test

@@ -157,6 +157,12 @@ fun PhoneUseSettingsScreen(onBack: () -> Unit) {
                     onSelect = { value -> update { it.copy(cursorShape = value) } },
                 )
                 ChoiceRow(
+                    title = stringResource(R.string.phone_use_cursor_speed),
+                    choices = SPEED_CHOICES,
+                    selected = current.cursorSpeed,
+                    onSelect = { value -> update { it.copy(cursorSpeed = value) } },
+                )
+                ChoiceRow(
                     title = stringResource(R.string.phone_use_agent_placement),
                     choices = PLACEMENT_CHOICES,
                     selected = current.agentPlacement,
@@ -391,6 +397,12 @@ private val PLACEMENT_CHOICES = listOf(
     Choice(AgentPlacement.BESIDE_CURSOR, R.string.phone_use_placement_beside),
     Choice(AgentPlacement.ON_CURSOR, R.string.phone_use_placement_on),
     Choice(AgentPlacement.HIDDEN, R.string.phone_use_placement_hidden),
+)
+
+private val SPEED_CHOICES = listOf(
+    Choice(com.mwagent.data.settings.CursorSpeed.SMOOTH, R.string.phone_use_speed_smooth),
+    Choice(com.mwagent.data.settings.CursorSpeed.FAST, R.string.phone_use_speed_fast),
+    Choice(com.mwagent.data.settings.CursorSpeed.INSTANT, R.string.phone_use_speed_instant),
 )
 
 private val VOLUME_RANGE = 0.1f..1f

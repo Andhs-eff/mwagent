@@ -407,6 +407,7 @@
     <string name="approval_subtitle">The assistant wants to run this</string>
     <string name="approval_allow">Allow</string>
     <string name="approval_deny">Deny</string>
+    <string name="approval_allow_turn">Allow for this reply</string>
     <string name="approval_allow_session">Always allow in this session</string>
     <string name="tools_permission_ask">Ask</string>
     <string name="tools_permission_auto">Auto</string>
@@ -825,6 +826,10 @@
     <string name="phone_use_dim_summary">Saves battery. A dark layer is added too, in case the phone ignores the brightness request</string>
     <string name="phone_use_section_cursor">Cursor</string>
     <string name="phone_use_cursor_size">Cursor size</string>
+    <string name="phone_use_cursor_speed">Cursor speed</string>
+    <string name="phone_use_speed_smooth">Smooth</string>
+    <string name="phone_use_speed_fast">Fast</string>
+    <string name="phone_use_speed_instant">Instant</string>
     <string name="phone_use_agent_placement">Agent next to the cursor</string>
     <string name="phone_use_placement_beside">Beside</string>
     <string name="phone_use_placement_on">On it</string>

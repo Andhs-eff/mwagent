@@ -68,6 +68,26 @@ class ElementPickerTest {
     }
 
     @Test
+    fun `inherited switch label does not make an existing text target ambiguous`() {
+        val text = testElement(1, "Wi-Fi", clickable = false)
+        val switch = text.copy(number = 2, role = "Switch", checked = false, inheritedLabel = true)
+        val twins = listOf(text, switch)
+
+        assertEquals(Pick.Found(text), ElementPicker.pick(ElementSelector(text = "Wi-Fi"), twins))
+        assertEquals(Pick.Found(switch), ElementPicker.pick(ElementSelector(text = "Wi-Fi", role = "Switch"), twins))
+        assertEquals(Pick.Found(switch), ElementPicker.pick(ElementSelector(text = "Wi-Fi", index = 2), twins))
+    }
+
+    @Test
+    fun `two explicitly labelled controls remain ambiguous beside an inherited label`() {
+        val first = testElement(1, "Wi-Fi")
+        val second = testElement(2, "Wi-Fi")
+        val inherited = second.copy(number = 3, role = "Switch", checked = false, inheritedLabel = true)
+
+        assertEquals(Pick.Ambiguous(listOf(first, second, inherited)), ElementPicker.pick(ElementSelector(text = "Wi-Fi"), listOf(first, second, inherited)))
+    }
+
+    @Test
     fun `an index picks among the matches counting from one`() {
         val twins = listOf(testElement(1, "Save"), testElement(2, "Save"), testElement(3, "Cancel"))
 
